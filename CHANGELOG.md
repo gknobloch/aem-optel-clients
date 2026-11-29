@@ -45,6 +45,8 @@ change report shapes or classification results; read **Changed** before upgradin
 - Second review: the Cohorts panel still explains an empty state without a sheet (it has no
   key form); Brand Visibility reads and Improve Impact's demo data no longer land after a newer
   load (`latest()` in `data-source.js`, tested); one reader for the sheet's `settings.data`.
+- Page Insights reads no Brand Visibility (live or snapshot) while it shows synthetic data:
+  real AI click-throughs no longer sit next to synthetic Optel numbers or in a "SYNTHETIC" export.
 - Chat skill `extensions/experience-workspace/skills/optel-fake-data`: asks about the site and
   the demo story, then writes the sheet.
 

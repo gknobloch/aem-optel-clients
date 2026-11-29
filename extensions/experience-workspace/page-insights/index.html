@@ -261,7 +261,9 @@ input { font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border
 <div id="app"><p class="stamp">Connecting to Experience Workspace…</p></div>
 <script type="module">
 import { loadWeek, analyze, hourList, normalizePath, fmtNum, langName, fmtMs, aiPlatformLabel, configure, emptyPageNote, partialPacer } from '../shared/analyze.js';
-import { siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain } from '../shared/site.js';
+import {
+  siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain, brandVisibilityOn,
+} from '../shared/site.js';
 import { resolveData, showDataSwitch, latest } from '../shared/data-source.js';
 
 const params = new URLSearchParams(location.search);
@@ -300,7 +302,7 @@ const EXPLORER = 'https://tools.aem.live/tools/optel/oversight/explorer.html';
    factor. The snapshot's assumption block overrides these defaults. */
 const AI_SHOWN_BY_AGENT = { 'ChatGPT-User': 0.5, 'Claude-User': 0.75, 'Google-ai-mode': 1 };
 const AI_SHOWN_DEFAULT = 0.5;
-const loadAiSnapshot = () => (S.ai && params.get('ai-snapshot')
+const loadAiSnapshot = () => (brandVisibilityOn(S) && params.get('ai-snapshot')
   ? fetch(params.get('ai-snapshot'), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null) /* revalidate: the snapshot changes without the page changing */
   : Promise.resolve(null));
 
@@ -745,7 +747,7 @@ function intentChapter(r) {
     aiBox.append(list);
     aiBox.append(h('p', 'cap', `${n(ref.pageviews28d)} click-throughs from AI answers over 28 days${ref.pageviews != null ? `, ${n(ref.pageviews)} in the last 7 days` : ''}, counted exactly from the CDN logs. Optel's sample saw ${n(ai.views)} this week.`));
   } else {
-    aiBox.append(h('p', 'cap', ai.views ? `Optel's sample saw ${n(ai.views)} views from ${ai.sources.map((x) => x.key).join(', ')}.${S.ai ? ' Brand Visibility has no referral count for this page yet.' : ''}` : 'No click-throughs from AI answers reached this page this week.'));
+    aiBox.append(h('p', 'cap', ai.views ? `Optel's sample saw ${n(ai.views)} views from ${ai.sources.map((x) => x.key).join(', ')}.${brandVisibilityOn(S) ? ' Brand Visibility has no referral count for this page yet.' : ''}` : 'No click-throughs from AI answers reached this page this week.'));
   }
 
   const top = I.rungs.slice().sort((x, y) => y.views - x.views)[0];
@@ -1068,7 +1070,7 @@ async function run() {
   state.ai = snap?.pages?.[state.path] || null;
   state.aiRef = snap?.referrals?.pages?.[state.path] ? { ...snap.referrals.pages[state.path], fetchedAt: snap.referrals.fetchedAt } : null;
   state.aiLiveError = '';
-  const livePromise = S.ai && state.token
+  const livePromise = brandVisibilityOn(S) && state.token
     ? Promise.all([
       fetchAiLive(state.path, state.token, snap)
         .then((live) => { if (stale()) return; if (live.page) { state.ai = live.page; state.aiMeta = live.meta; } else state.aiLiveError = live.reason; })

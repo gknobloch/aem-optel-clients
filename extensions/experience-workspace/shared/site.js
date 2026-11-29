@@ -50,6 +50,9 @@ export const forgetKey = (domain) => write(keyStore(domain), null);
  * the rest come from this browser. `domain` or `domainKey` may be empty:
  * the panel then asks for them.
  */
+/** Brand Visibility is real data: read only next to real telemetry, never into a synthetic panel. */
+export const brandVisibilityOn = (S) => !!S.ai && !S.fake;
+
 export function siteSettings(params, project = '') {
   const domain = normalizeDomain(params.get('domain')) || normalizeDomain(read(domainStore(project)));
   if (params.get('domain') && domain) rememberDomain(project, domain);

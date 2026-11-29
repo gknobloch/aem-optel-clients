@@ -15,7 +15,9 @@ const EW = new URL('../extensions/experience-workspace/', import.meta.url);
 const {
   deriveFindings, stardustBrief, cohorts, payloadFromInsights,
 } = await import(new URL('improve-impact/rules.js', EW));
-const { siteSettings, normalizeDomain, rememberDomain } = await import(new URL('shared/site.js', EW));
+const {
+  siteSettings, normalizeDomain, rememberDomain, brandVisibilityOn,
+} = await import(new URL('shared/site.js', EW));
 const {
   configure, analyze, isChrome, cohortSplit, dominantRule, emptyPageNote, partialPacer,
 } = await import(new URL('shared/analyze.js', EW));
@@ -76,6 +78,8 @@ test('site settings: ai=on reads the Brand Visibility site id', () => {
   const s = siteSettings(new URLSearchParams('domain=www.example.com&ai=on&site-id=abc'), 'org/site');
   assert.equal(s.ai, true);
   assert.equal(s.siteId, 'abc');
+  assert.equal(brandVisibilityOn(s), true);
+  assert.equal(brandVisibilityOn({ ...s, fake: true }), false, 'no real Brand Visibility next to synthetic data');
 });
 
 test('analyze: paid-medium setting extends the client rule and resets', () => {

@@ -39,7 +39,7 @@ link switches to.
 | `domain` | The hostname visitors see, the one the domain key is for (`www.example.com`). Experience Workspace tells a panel the project and the page path, not the production host. |
 | `domainkey` | The Optel domain key for that host. See the [repo README](../../README.md#getting-a-domain-key). |
 | `paid-medium` | Optional. `utm_medium` values that mean paid on this site, on top of the client's rule, e.g. `video\|social\|ctv\|ott`. |
-| `ai` | Optional, off by default. `on` shows the AI-surface section (Adobe Brand Visibility); needs `site-id` and the workspace token. Work in progress. |
+| `ai` | Optional, off by default. `on` shows the AI-surface section (Adobe Brand Visibility); needs `site-id` and the workspace token. Off while the panel shows synthetic data, so real and synthetic numbers never mix. Work in progress. |
 | `insights-panel` | Optional, Improve Impact only. The Page Insights panel name when its row has another title. |
 | `autosend` | Optional, Improve Impact only. `0` leaves the chat prompt for review instead of sending it. |
 | `cohorts-panel` | Optional. The name of the site's cohort panel (default `cohorts`, a row titled "Cohorts"), opened from a cohort page with no traffic and from Page Insights' cohort chapter. |
