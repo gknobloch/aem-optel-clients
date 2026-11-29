@@ -94,6 +94,11 @@ views per day, the channel and device mix, CWV and scenario dates.
 Every bundle carries `fake: true` and the CLI output says `meta.fake: true`. Fake
 numbers show what a report or a page would look like; never present them as measured.
 
+In Experience Workspace the profile is a private DA sheet (`/optel/fake-data`), written by the
+`optel-fake-data` chat skill, and every panel has a Synthetic / Optel switch: see
+[the fake-data sheet](extensions/experience-workspace/README.md#no-optel-data-yet-the-fake-data-sheet).
+The [guide](docs/guide.md) has a fake-versus-real table for moving to real data.
+
 ## Use the skill
 
 Claude Code: clone the repository and link every skill. The skills find the client and each

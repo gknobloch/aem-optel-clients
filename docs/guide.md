@@ -81,6 +81,20 @@ Step 7 has nothing to review before a rollout: `homepage-cohorts/scripts/fake-ro
 fake homepage bundles with your rules, a 90/10 split and an optional lift, so `review.js` and a
 review video can be tried. Fake data is for rehearsing; nothing from it is a finding.
 
+**In Experience Workspace** the panels (Page Insights, Improve Impact, Cohorts) need no terminal:
+the `optel-fake-data` chat skill writes the site's private DA sheet `/optel/fake-data`, and each
+panel shows a yellow "Synthetic data" bar with a **Synthetic / Optel** switch. See
+[the fake-data sheet](../extensions/experience-workspace/README.md#no-optel-data-yet-the-fake-data-sheet).
+
+| | Fake data | Real data |
+| --- | --- | --- |
+| CLI and skills | `export OPTEL_FAKE=profile.json` | `unset OPTEL_FAKE OPTEL_FAKE_SCENARIO`, set `OPTEL_DOMAIN_KEY` |
+| EW panels | the sheet `/optel/fake-data`, `settings` → `data` = `fake` (or `auto`) | `data` = `optel` (or `auto` once there is a key), enter the domain key in the panel |
+| Cohorts panels | nothing published: sized in the browser from the sheet | run `size.js` on Optel and publish `/cohorts/cohorts.json` |
+
+`auto` switches by itself: real data as soon as there is a key (cohorts: a published
+`cohorts.json`), the sheet until then. Each author can override it for their own browser with the bar.
+
 For the page (step 5) also add Adobe's Edge Delivery skills in Claude Code:
 `/plugin marketplace add adobe/skills`, then install `aem-edge-delivery-services` (building the
 page) and [`stardust`](https://github.com/adobe/skills/tree/main/plugins/stardust) (designing the

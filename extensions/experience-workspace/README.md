@@ -79,6 +79,11 @@ profile lives in the site's own DA content, as the sheet `/optel/fake-data`:
 
 Every synthetic number is labelled as such. Never present it as measured.
 
+**Going live with real data:** enter the domain key in a panel (or put `domainkey` in the row
+URL) and, for the cohorts panels, publish `/cohorts/cohorts.json` from `size.js`. With `data` =
+`auto` the panels then switch to Optel by themselves; set `data` = `optel` to make sure, or
+delete the sheet. Authors who pressed **Synthetic** keep it until they press **Follow the site**.
+
 **Install the chat skill** on a site: open the Skills Editor
 (`https://da.live/apps/skills#/{org}/{site}`) and paste `SKILL.md`, or write it to
 `/.da/skills/optel-fake-data.md` and add a row `optel-fake-data` (key, content, status
