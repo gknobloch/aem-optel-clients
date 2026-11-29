@@ -70,19 +70,20 @@ profile lives in the site's own DA content, as the sheet `/optel/fake-data`:
 **Which data a panel shows**, first match wins:
 
 1. `fake=` in the library row URL (`on`, `off`, or a profile URL);
-2. this browser's choice: the bar at the top of each panel says "Synthetic data" (yellow) or
-   "Optel data" (blue) and why, with **Synthetic / Optel** buttons and **Follow the site**;
-3. the sheet's `settings` tab, `data` = `fake` or `optel`: the bar's **For everyone** select
+2. Optel, when the site has Optel data: this browser has a domain key for the host (for the
+   cohorts panels: `/cohorts/cohorts.json` is published). The panels then show no switch;
+3. this browser's choice: the bar at the top of each panel says "Synthetic data" (yellow), or
+   "No Optel data yet" (grey) and why, with **Synthetic / Optel** buttons and **Follow the site**;
+4. the sheet's `settings` tab, `data` = `fake` or `optel`: the bar's **For everyone** select
    writes it back to the sheet;
-4. `auto`: Optel when this browser has a domain key for the host (for the cohorts panels: when
-   `/cohorts/cohorts.json` is published), else the sheet, else a generic site.
+5. `auto`: the sheet, else a generic site.
 
 Every synthetic number is labelled as such. Never present it as measured.
 
 **Going live with real data:** enter the domain key in a panel (or put `domainkey` in the row
-URL) and, for the cohorts panels, publish `/cohorts/cohorts.json` from `size.js`. With `data` =
-`auto` the panels then switch to Optel by themselves; set `data` = `optel` to make sure, or
-delete the sheet. Authors who pressed **Synthetic** keep it until they press **Follow the site**.
+URL) and, for the cohorts panels, publish `/cohorts/cohorts.json` from `size.js`. The panels
+then show Optel for everyone, whatever the sheet or anyone's switch says, and the switch goes
+away. Delete the sheet when you no longer need it.
 
 **Install the chat skill** on a site: open the Skills Editor
 (`https://da.live/apps/skills#/{org}/{site}`) and paste `SKILL.md`, or write it to

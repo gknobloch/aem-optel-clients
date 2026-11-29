@@ -185,14 +185,14 @@ test('partial analyses are paced by their cost', () => {
 const ds = await import(new URL('shared/data-source.js', EW));
 const { sheetFromProfile } = await import('../optel-fake.js');
 
-test('data source: ?fake= beats this browser, which beats the sheet, which beats auto', () => {
+test('data source: ?fake= beats real data, which beats this browser, the sheet and auto', () => {
   const m = (o) => ds.dataMode({
     urlFake: null, browser: null, sheetMode: 'auto', hasKey: false, hasSheet: true, ...o,
   });
   assert.equal(m({ urlFake: 'on', browser: 'optel', sheetMode: 'optel', hasKey: true }).source, 'url');
-  assert.deepEqual([m({ browser: 'optel', sheetMode: 'fake' }).mode, m({ browser: 'fake', hasKey: true }).mode], ['optel', 'fake']);
-  assert.deepEqual([m({ sheetMode: 'optel' }).mode, m({ sheetMode: 'fake', hasKey: true }).mode], ['optel', 'fake']);
-  assert.deepEqual([m({ hasKey: true }).mode, m({}).mode], ['optel', 'fake']);
+  assert.deepEqual([m({ browser: 'fake', sheetMode: 'fake', hasKey: true }).mode, m({ browser: 'fake', hasKey: true }).source], ['optel', 'data']);
+  assert.deepEqual([m({ browser: 'optel', sheetMode: 'fake' }).mode, m({ browser: 'fake', sheetMode: 'optel' }).mode], ['optel', 'fake']);
+  assert.deepEqual([m({ sheetMode: 'optel' }).mode, m({}).mode], ['optel', 'fake']);
   assert.match(m({ hasSheet: false }).why, /generic/);
   ds.setBrowserMode('org/site', 'optel');
   assert.equal(ds.browserMode('org/site'), 'optel');
@@ -233,7 +233,11 @@ test('data source: no key, a sheet → its profile, pages without blocks read fr
   assert.ok(calls.some(([, p]) => p === '/new.html'), 'the open page is read too');
 
   const live = await ds.resolveData({ S: { ...S, domain: 'www.site.com', domainKey: 'k' }, params: new URLSearchParams(''), fetch: f });
-  assert.deepEqual([live.decision.mode, live.S.fake, live.S.domainKey], ['optel', null, 'k']);
+  assert.deepEqual([live.decision.mode, live.S.fake, live.S.domainKey, live.decision.empty], ['optel', null, 'k', undefined]);
+  ds.setBrowserMode(S.project, 'optel');
+  const empty = await ds.resolveData({ S, params: new URLSearchParams(''), fetch: f });
+  ds.setBrowserMode(S.project, null);
+  assert.deepEqual([empty.decision.mode, empty.decision.empty], ['optel', true], 'Optel picked, no key: nothing measured');
   const none = await ds.resolveData({ S, params: new URLSearchParams(''), fetch: daSource({}).f });
   assert.deepEqual([none.decision.mode, none.S.fake, none.sheet], ['fake', true, null]);
 });

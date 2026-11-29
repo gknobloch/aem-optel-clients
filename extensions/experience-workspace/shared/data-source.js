@@ -8,10 +8,11 @@
  *
  * Which data a panel shows, first match wins:
  *   1. ?fake=on|<profile url> in the library row URL
- *   2. this browser's choice (the switch in the panel header)
- *   3. the sheet's settings tab, data = fake | optel (the switch's "for everyone")
- *   4. auto: Optel when this browser has a domain key for the host, else the sheet
- *      (or a generic site when there is none)
+ *   2. Optel when the site has Optel data (this browser has a domain key for the host);
+ *      no switch is shown then
+ *   3. this browser's choice (the switch in the panel header)
+ *   4. the sheet's settings tab, data = fake | optel (the switch's "for everyone")
+ *   5. auto: the sheet (or a generic site when there is none)
  */
 
 const FAKE = '../../../optel-fake.js';
@@ -48,7 +49,7 @@ export async function readFakeSheet({ sdk, token, project, fetch: f = daFetcher(
 
 /**
  * Which data to show, and why.
- * @returns {{ mode: 'fake'|'optel', source: 'url'|'browser'|'sheet'|'auto', why: string, fake: string|true|null }}
+ * @returns {{ mode: 'fake'|'optel', source: 'url'|'data'|'browser'|'sheet'|'auto', why: string, fake: string|true|null }}
  *   `fake` is the ?fake= value (url), or true when the sheet (or a generic site) supplies the data.
  */
 export function dataMode({
@@ -57,11 +58,12 @@ export function dataMode({
   if (urlFake) return { mode: 'fake', source: 'url', why: 'the library row URL has ?fake=', fake: urlFake };
   const fake = (source, why) => ({ mode: 'fake', source, why, fake: true });
   const optel = (source, why) => ({ mode: 'optel', source, why, fake: null });
+  // real data wins: once it is there, nobody can switch a panel back to synthetic numbers
+  if (hasKey) return optel('data', 'this site has Optel data');
   if (browser === 'fake') return fake('browser', 'switched to synthetic in this browser');
   if (browser === 'optel') return optel('browser', 'switched to Optel in this browser');
   if (sheetMode === 'fake') return fake('sheet', 'the fake-data sheet says data = fake');
   if (sheetMode === 'optel') return optel('sheet', 'the fake-data sheet says data = optel');
-  if (hasKey) return optel('auto', 'a domain key is known for this site');
   return fake('auto', hasSheet ? 'no domain key yet: using the fake-data sheet' : 'no domain key and no fake-data sheet: a generic site');
 }
 
@@ -86,6 +88,10 @@ export async function resolveData({
     hasSheet: !!sheet,
   });
   if (decision.mode === 'optel') {
+    if (!S.domainKey || S.domainKey === 'fake') {
+      decision.empty = true;
+      decision.why = `${decision.why}; no domain key for this site`;
+    }
     return {
       S: { ...S, fake: null, scenario: '' }, decision, sheet, profile: null,
     };
@@ -157,6 +163,7 @@ const SWITCH_CSS = `
 .optel-data{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:6px 10px;font:600 12px/1.4 system-ui,sans-serif;border-bottom:1px solid;position:sticky;top:0;z-index:10}
 .optel-data[data-mode=fake]{background:#fff3cd;color:#664d03;border-color:#e6c766}
 .optel-data[data-mode=optel]{background:#eef5ff;color:#0b3d91;border-color:#b7cff5}
+.optel-data[data-empty=true]{background:#f3f3f3;color:#444;border-color:#ccc}
 .optel-data .t{flex:1;min-width:180px}
 .optel-data .why{font-weight:400;opacity:.8}
 .optel-data button,.optel-data select{font:inherit;font-weight:600;padding:2px 8px;border-radius:6px;border:1px solid currentColor;background:#fff;color:inherit;cursor:pointer}
@@ -176,9 +183,12 @@ export function dataSwitch({
   }
   const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const bar = el('div', 'optel-data'); bar.setAttribute('role', 'note'); bar.dataset.mode = decision.mode;
+  if (decision.empty) bar.dataset.empty = 'true';
   const t = el('span', 't', decision.mode === 'fake'
     ? 'Synthetic data (optel-fake.js): not real traffic. Never present these numbers as measured. '
-    : 'Optel data: sampled real traffic. ');
+    : (decision.empty
+      ? 'No Optel data yet: nothing here is measured traffic. '
+      : 'Optel data: sampled real traffic. '));
   t.append(el('span', 'why', `(${decision.why})`));
   bar.append(t);
   if (decision.source === 'url') return bar;
@@ -218,10 +228,11 @@ export function dataSwitch({
   return bar;
 }
 
-/** Put the switch at the top of the page, replacing the previous one. */
+/** Put the switch at the top of the page, replacing the previous one; none when the site has Optel data. */
 export function showDataSwitch(opts) {
   const doc = opts.doc || document;
   doc.querySelector('.optel-data')?.remove();
+  if (opts.decision.source === 'data') return null;
   const bar = dataSwitch(opts);
   doc.body.prepend(bar);
   return bar;

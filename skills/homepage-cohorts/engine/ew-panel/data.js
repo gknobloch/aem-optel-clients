@@ -6,8 +6,8 @@
  *          sign-in, never published) turned into bundles by optel-fake.js and sized here, in
  *          the browser, with size.js's own code
  *
- * Which one, first match wins: ?fake=on|off, this browser's switch, the sheet's
- * settings.data (fake | optel), else auto: cohorts.json when it is published, else the sheet.
+ * Which one, first match wins: ?fake=on|off, cohorts.json when it is published (no switch
+ * then), this browser's switch, the sheet's settings.data (fake | optel), else the sheet.
  *
  * The generator and the sizing code are imported from aem-optel-clients on GitHub Pages:
  * rules.fakeData.base or ?optel-base= (default below). Synthetic numbers are labelled on
@@ -105,6 +105,10 @@ export async function loadCohortsJson({
   });
   if (decision.source === 'auto') {
     decision.why = live ? 'cohorts.json is published' : `cohorts.json is not published: ${sheet ? 'using the fake-data sheet' : 'no fake-data sheet either'}`;
+  }
+  if (decision.mode === 'optel' && !live) {
+    decision.empty = true;
+    decision.why = `${decision.why}; /cohorts/cohorts.json is not published`;
   }
   if (bar && document.body) {
     ds.showDataSwitch({

@@ -33,8 +33,10 @@ change report shapes or classification results; read **Changed** before upgradin
   author's sign-in and size cohorts in the browser (`homepage-cohorts/scripts/size-core.js`,
   `engine/ew-panel/data.js`).
 - `extensions/experience-workspace/shared/data-source.js`: which data a panel shows (`?fake=`,
-  then this browser, then the sheet's `settings.data`, else auto) and a switch bar: Synthetic /
-  Optel for this browser, For everyone writes the sheet.
+  then real Optel data when the site has it, then this browser, then the sheet's
+  `settings.data`, else the sheet) and a switch bar: Synthetic / Optel for this browser, For
+  everyone writes the sheet. No bar once the site has Optel data; "No Optel data yet" when
+  Optel is picked without any.
 - Chat skill `extensions/experience-workspace/skills/optel-fake-data`: asks about the site and
   the demo story, then writes the sheet.
 

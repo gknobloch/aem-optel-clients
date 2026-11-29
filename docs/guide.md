@@ -89,11 +89,11 @@ panel shows a yellow "Synthetic data" bar with a **Synthetic / Optel** switch. S
 | | Fake data | Real data |
 | --- | --- | --- |
 | CLI and skills | `export OPTEL_FAKE=profile.json` | `unset OPTEL_FAKE OPTEL_FAKE_SCENARIO`, set `OPTEL_DOMAIN_KEY` |
-| EW panels | the sheet `/optel/fake-data`, `settings` → `data` = `fake` (or `auto`) | `data` = `optel` (or `auto` once there is a key), enter the domain key in the panel |
+| EW panels | the sheet `/optel/fake-data`, `settings` → `data` = `fake` (or `auto`) | enter the domain key in the panel: Optel for everyone, no switch |
 | Cohorts panels | nothing published: sized in the browser from the sheet | run `size.js` on Optel and publish `/cohorts/cohorts.json` |
 
-`auto` switches by itself: real data as soon as there is a key (cohorts: a published
-`cohorts.json`), the sheet until then. Each author can override it for their own browser with the bar.
+Real data wins: as soon as there is a key (cohorts: a published `cohorts.json`) every panel
+shows Optel and the switch goes away. Until then each author can pick for their own browser with the bar.
 
 For the page (step 5) also add Adobe's Edge Delivery skills in Claude Code:
 `/plugin marketplace add adobe/skills`, then install `aem-edge-delivery-services` (building the

@@ -51,10 +51,11 @@ Group the questions and give your guess as the default for each. At most two rou
    - a block people tap that does nothing → `dead-click-hotspot`
    - a broken link → `broken-link`
    - an A/B test with a winner → `experiment`
-9. **Data switch** for the whole team:
-   - `auto` (default): Optel once a domain key is known, else this sheet
-   - `fake`: always synthetic
-   - `optel`: always Optel
+9. **Data switch** for the whole team, until the site has Optel data (then Optel always wins
+   and the panels show no switch):
+   - `auto` (default): this sheet
+   - `fake`: synthetic
+   - `optel`: Optel, which shows "No Optel data yet" while there is none
 
 ## 3. Write the sheet
 
