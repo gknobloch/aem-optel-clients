@@ -184,7 +184,9 @@ const session = createLog(`${variant.order}/${variant.framing}`);
 const { log } = session;
 
 /* ---------- state ---------- */
-const state = { payload: null, derived: null, sdk: null, requested: {}, note: '', path: null };
+const state = {
+  payload: null, derived: null, sdk: null, requested: {}, note: '', path: null, gen: 0,
+};
 /* site settings (../shared/site.js): resolved at boot, once the handshake names the project */
 let S = siteSettings(params);
 
@@ -476,7 +478,7 @@ const DEMO = 'demo-product-page';
 const fixture = (name) => fetch(`./fixtures/${name}.json`, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`no fixture ${name}`); return r.json(); });
 
 /* null means there is nothing to read yet: the panel asks for the site instead */
-async function loadPayload(path) {
+async function loadPayload(path, stale = () => false) {
   if (params.get('fixture')) return fixture(params.get('fixture'));
   if (!S.domain || !S.domainKey || !path) return null;
   const analyzer = await loadAnalyzer();
@@ -494,7 +496,7 @@ async function loadPayload(path) {
     scenario: S.scenario,
     path,
     now,
-    onProgress: (done, total) => { const st = app.querySelector('.stamp'); if (st) st.textContent = `Loading the last 7 days, hour ${done} of ${total}…`; },
+    onProgress: (done, total) => { if (stale()) return; const st = app.querySelector('.stamp'); if (st) st.textContent = `Loading the last 7 days, hour ${done} of ${total}…`; },
   });
   const payload = payloadFromInsights(analyze(bundles, { pageUrl, hours }), { path, url: pageUrl });
   if (!payload.metrics.views) payload.emptyNote = emptyPageNote(path);
@@ -537,14 +539,20 @@ function show(payload) {
   render();
 }
 
+/* A newer start (the data switch, a saved key) supersedes one still loading: its results are dropped. */
 async function start(path) {
   state.path = path;
+  state.gen += 1;
+  const gen = state.gen;
   app.replaceChildren(h('p', 'stamp', 'Loading…'));
   let payload;
   try {
     if (!params.get('fixture')) await settleData(path);
-    payload = await loadPayload(path);
+    if (gen !== state.gen) return;
+    payload = await loadPayload(path, () => gen !== state.gen);
+    if (gen !== state.gen) return;
   } catch (e) {
+    if (gen !== state.gen) return;
     // a wrong key is refused on the first file (OptelError, status 401/403)
     if (e.status === 401 || e.status === 403) { forgetKey(S.domain); S = siteSettings(params, S.project); setup(`The domain key was rejected for ${S.domain}.`); return; }
     setup(`Live telemetry failed (${e.message}).`); return;

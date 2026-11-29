@@ -193,7 +193,11 @@ test('data source: ?fake= beats real data, which beats this browser, the sheet a
   assert.deepEqual([m({ browser: 'fake', sheetMode: 'fake', hasKey: true }).mode, m({ browser: 'fake', hasKey: true }).source], ['optel', 'data']);
   assert.deepEqual([m({ browser: 'optel', sheetMode: 'fake' }).mode, m({ browser: 'fake', sheetMode: 'optel' }).mode], ['optel', 'fake']);
   assert.deepEqual([m({ sheetMode: 'optel' }).mode, m({}).mode], ['optel', 'fake']);
-  assert.match(m({ hasSheet: false }).why, /generic/);
+  assert.deepEqual([m({ hasSheet: false }).mode, m({ hasSheet: false }).source], ['optel', 'auto'], 'no sheet: Optel, so the key form shows');
+  assert.equal(m({ hasSheet: false, browser: 'fake' }).mode, 'fake', 'Synthetic still works without a sheet');
+  assert.deepEqual([m({ urlOff: true, browser: 'fake' }).mode, m({ urlOff: true }).source], ['optel', 'url']);
+  assert.deepEqual(['data', 'auto', 'fake', 'optel'].map((v) => ds.sheetModeOf({ settings: { data: [{ key: ' data ', value: ` ${v.toUpperCase()} ` }] } })), ['auto', 'auto', 'fake', 'optel']);
+  assert.equal(ds.sheetModeOf({}), 'auto');
   ds.setBrowserMode('org/site', 'optel');
   assert.equal(ds.browserMode('org/site'), 'optel');
   ds.setBrowserMode('org/site', null);
@@ -239,7 +243,13 @@ test('data source: no key, a sheet → its profile, pages without blocks read fr
   ds.setBrowserMode(S.project, null);
   assert.deepEqual([empty.decision.mode, empty.decision.empty], ['optel', true], 'Optel picked, no key: nothing measured');
   const none = await ds.resolveData({ S, params: new URLSearchParams(''), fetch: daSource({}).f });
-  assert.deepEqual([none.decision.mode, none.S.fake, none.sheet], ['fake', true, null]);
+  assert.deepEqual([none.decision.mode, none.decision.empty, none.S.fake, none.sheet], ['optel', true, null, null], 'no sheet, no key: the key form');
+  const off = await ds.resolveData({ S: siteSettings(new URLSearchParams('fake=off'), 'org/fresh'), params: new URLSearchParams('fake=off'), fetch: f });
+  assert.deepEqual([off.decision.mode, off.decision.source], ['optel', 'url'], '?fake=off beats the sheet');
+
+  const bad = sheetFromProfile({ site: 'not a url', pages: [{ path: '/', share: 1 }] });
+  const odd = await ds.resolveData({ S, params: new URLSearchParams(''), fetch: daSource({ '/optel/fake-data.json': JSON.stringify(bad), '/index.html': '<body><main><div><div class="hero"><a href="/x">x</a></div></div></main></body>' }).f });
+  assert.equal(odd.decision.mode, 'fake', 'a bad site cell does not throw');
 });
 
 test('data source: "for everyone" writes settings.data back to the sheet', async () => {
@@ -249,5 +259,9 @@ test('data source: "for everyone" writes settings.data back to the sheet', async
   const saved = JSON.parse(src.files['/optel/fake-data.json']);
   assert.equal(saved.settings.data.find((r) => r.key === 'data').value, 'optel');
   assert.deepEqual(src.calls.map(([m]) => m), ['GET', 'PUT']);
+  const noNames = JSON.parse(src.files['/optel/fake-data.json']); delete noNames[':names'];
+  src.files['/optel/fake-data.json'] = JSON.stringify(noNames);
+  await ds.setSheetMode({ project: 'org/site', mode: 'fake', fetch: src.f });
+  assert.ok(JSON.parse(src.files['/optel/fake-data.json'])[':names'].includes('settings'), 'a sheet without :names is repaired');
   await assert.rejects(ds.setSheetMode({ project: 'org/site', mode: 'nope', fetch: src.f }), /auto, fake or optel/);
 });

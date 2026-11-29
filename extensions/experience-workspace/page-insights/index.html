@@ -277,7 +277,18 @@ async function settleData() {
   S = r.S; state.domainKey = S.domainKey; state.result = null;
   showDataSwitch({
     decision: r.decision, sheet: r.sheet, sdk: state.sdk, token: state.token, project: S.project,
-    onChange: () => { settleData().then(run); },
+    onChange: () => reload(),
+  });
+}
+/* Settle the data source, then load. A newer reload supersedes a load still running (run
+   drops its results), and a failure to settle shows as an error instead of "Loading" forever. */
+function reload() {
+  state.error = '';
+  return settleData().then(run).catch((e) => {
+    state.gen = (state.gen || 0) + 1; state.loading = false; state.result = null;
+    state.error = `Could not settle the data source: ${e.message}`;
+    console.warn('[page-insights] data source', e);
+    render();
   });
 }
 const EXPLORER = 'https://tools.aem.live/tools/optel/oversight/explorer.html';
@@ -982,7 +993,7 @@ function setupForm() {
   save.addEventListener('click', () => {
     const d = normalizeDomain(domain.value); const v = input.value.trim(); if (!d || !v) return;
     rememberDomain(S.project, d); rememberKey(d, v);
-    state.error = ''; settleData().then(run);
+    reload();
   });
   [domain, input].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); }));
   if (needDomain) card.append(h('div', 'row', domain));
@@ -1042,14 +1053,17 @@ function render() {
 
 let raf = 0;
 async function run() {
-  if (state.loading || !state.path) return;
-  if (!S.domain || !state.domainKey) { render(); return; }
+  if (!state.path) return;
+  state.gen = (state.gen || 0) + 1;
+  const gen = state.gen; const stale = () => gen !== state.gen;
+  if (!S.domain || !state.domainKey) { state.loading = false; render(); return; }
   configure({ paidMedium: S.paidMedium });
   state.loading = true; state.error = ''; state.done = 0; state.failed = 0;
   const now = new Date(); state.hours = hourList(now); state.total = state.hours.length;
   const pageUrl = `https://${S.domain}${state.path}`;
   render();
   const snap = await loadAiSnapshot();
+  if (stale()) return;
   state.aiMeta = snap || null;
   state.ai = snap?.pages?.[state.path] || null;
   state.aiRef = snap?.referrals?.pages?.[state.path] ? { ...snap.referrals.pages[state.path], fetchedAt: snap.referrals.fetchedAt } : null;
@@ -1072,10 +1086,11 @@ async function run() {
     loaded = await loadWeek({
       domain: S.domain, domainKey: state.domainKey, path: state.path, now, fake: S.fake, scenario: S.scenario,
       onProgress: (done, total, got) => {
+        if (stale()) return;
         state.done = done; state.total = total;
         if (done < total && pace.due()) {
           cancelAnimationFrame(raf);
-          raf = requestAnimationFrame(() => pace.run(() => { state.result = attachAiReferrals(attachAiSurface(analyze(got, { pageUrl, hours: state.hours }))); render(); }));
+          raf = requestAnimationFrame(() => pace.run(() => { if (stale()) return; state.result = attachAiReferrals(attachAiSurface(analyze(got, { pageUrl, hours: state.hours }))); render(); }));
         } else {
           const s = app.querySelector('.progress i'); if (s) s.style.width = pc(done / total);
           const st = app.querySelector('.stamp'); if (st && st.firstChild?.nodeType === 3) st.firstChild.textContent = `Loading the last 7 days, hour ${done} of ${total}${state.result ? ` · ${n(state.result.sample.views)} views so far` : ''}`;
@@ -1084,6 +1099,7 @@ async function run() {
     });
   } catch (err) {
     await livePromise;
+    if (stale()) return;
     state.loading = false; state.result = null;
     if (err.status === 401 || err.status === 403) {
       // the bundler rejects a wrong key on the first file; forget it and ask again
@@ -1094,6 +1110,7 @@ async function run() {
   }
   const { bundles, failed } = loaded;
   await livePromise;
+  if (stale()) return;
   state.loading = false; state.loadedAt = Date.now(); state.failed = failed;
   state.result = attachAiReferrals(attachAiSurface(analyze(bundles, { pageUrl, hours: state.hours })));
   render();
@@ -1105,7 +1122,7 @@ state.domainKey = S.domainKey;
 state.token = params.get('token') || null; /* standalone testing only; in EW the handshake supplies it */
 if (params.get('path')) {
   state.path = normalizePath(params.get('path'));
-  settleData().then(run);
+  reload();
 } else {
   /* DA SDK handshake: the canvas posts { ready, project, context, token } plus a
      MessagePort ~750ms after the iframe loads. `?nx=<ref>` imports the SDK from
@@ -1121,7 +1138,7 @@ if (params.get('path')) {
     S = siteSettings(params, projectKey(sdk)); state.domainKey = S.domainKey;
     state.path = normalizePath(ctx.path || '/');
     state.token = params.get('token') || sdk.token || null;
-    settleData().then(run);
+    reload();
   }).catch((e) => { clearTimeout(bootTimer); app.replaceChildren(h('p', 'stamp', `Could not load the DA SDK: ${e.message}`)); });
 }
 </script>

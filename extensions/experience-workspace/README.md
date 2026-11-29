@@ -76,7 +76,14 @@ profile lives in the site's own DA content, as the sheet `/optel/fake-data`:
    "No Optel data yet" (grey) and why, with **Synthetic / Optel** buttons and **Follow the site**;
 4. the sheet's `settings` tab, `data` = `fake` or `optel`: the bar's **For everyone** select
    writes it back to the sheet;
-5. `auto`: the sheet, else a generic site.
+5. `auto`: the sheet; without one, Optel: the panel asks for the domain key and shows no bar,
+   as before there was fake data. `fake=on` (or the bar's Synthetic, once shown) gives a
+   generic synthetic site.
+
+A panel that switches while it loads drops the older load. The Cohorts panel loads the
+generator from `rules.fakeData.base`; `?optel-base=` may override it only with that origin,
+the default one, `localhost` or `file:` (pin a release by pointing `fakeData.base` at a
+tagged copy). With `cohorts.json` published it fetches nothing else.
 
 Every synthetic number is labelled as such. Never present it as measured.
 

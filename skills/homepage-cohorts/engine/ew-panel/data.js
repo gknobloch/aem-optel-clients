@@ -7,20 +7,36 @@
  *          the browser, with size.js's own code
  *
  * Which one, first match wins: ?fake=on|off, cohorts.json when it is published (no switch
- * then), this browser's switch, the sheet's settings.data (fake | optel), else the sheet.
+ * then, and nothing else is fetched), this browser's switch, the sheet's settings.data
+ * (fake | optel), else the sheet.
  *
  * The generator and the sizing code are imported from aem-optel-clients on GitHub Pages:
- * rules.fakeData.base or ?optel-base= (default below). Synthetic numbers are labelled on
- * screen (the switch bar, cohorts.meta.fake) and never written to the site.
+ * rules.fakeData.base (default below). ?optel-base= may override it only with the same
+ * origin, the default's, or localhost / file: for development: the panel runs with the
+ * author's DA sign-in, so a link must not be able to load code from anywhere. Pin a release
+ * by pointing rules.fakeData.base at a tagged copy. Synthetic numbers are labelled on screen
+ * (the switch bar, cohorts.meta.fake) and never written to the site.
  */
 /* eslint-disable no-bitwise */
 export const OPTEL_BASE = 'https://keepthebyte.github.io/aem-optel-clients/';
 const DAYS = 56;
 
 const params = new URLSearchParams(window.location.search);
-const baseOf = (rules) => {
-  const b = params.get('optel-base') || rules.fakeData?.base || OPTEL_BASE;
-  return b.endsWith('/') ? b : `${b}/`;
+const slash = (b) => (b.endsWith('/') ? b : `${b}/`);
+const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
+/** Whether ?optel-base= may replace the configured base (see the header). */
+export function allowedBase(url, configured) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol === 'file:') return true;
+  if (['localhost', '127.0.0.1'].includes(u.hostname)) return true;
+  return u.protocol === 'https:' && [originOf(configured), originOf(OPTEL_BASE)].includes(u.origin);
+}
+export const baseOf = (rules, override = params.get('optel-base')) => {
+  const configured = rules.fakeData?.base || OPTEL_BASE;
+  if (override && allowedBase(override, configured)) return slash(override);
+  if (override) console.warn('[cohorts] ?optel-base= ignored: not the configured origin, localhost or file:', override);
+  return slash(configured);
 };
 const remote = (rules, p) => import(`${baseOf(rules)}${p}`);
 
@@ -90,16 +106,18 @@ export async function loadCohortsJson({
   const project = projectOf(sdk);
   const fakeParam = (params.get('fake') || '').toLowerCase();
   const urlOff = ['0', 'off', 'false', 'no'].includes(fakeParam);
+  const urlFake = fakeParam && !urlOff ? fakeParam : null;
   const live = await published();
   if (!project || urlOff) return { cohortsJson: live, mode: 'optel', decision: null };
+  // real numbers win: no switch, no remote code, no DA read
+  if (live && !urlFake) return { cohortsJson: live, mode: 'optel', decision: { mode: 'optel', source: 'data', why: 'cohorts.json is published' } };
   let ds;
   try { ds = await remote(rules, 'extensions/experience-workspace/shared/data-source.js'); } catch { return { cohortsJson: live, mode: 'optel', decision: null }; }
   const sheet = await ds.readFakeSheet({ sdk, project });
-  const sheetMode = sheet ? (sheet.settings?.data || []).find((r) => String(r.key).trim() === 'data')?.value : null;
   const decision = ds.dataMode({
-    urlFake: fakeParam && !urlOff ? fakeParam : null,
+    urlFake,
     browser: ds.browserMode(project),
-    sheetMode: String(sheetMode || '').trim().toLowerCase(),
+    sheetMode: sheet ? ds.sheetModeOf(sheet) : null,
     hasKey: !!live,
     hasSheet: !!sheet,
   });

@@ -59,12 +59,14 @@ export function siteSettings(params, project = '') {
   const siteIdStore = `bv-site-id:${domain}`;
   if (ai && params.get('site-id')) write(siteIdStore, params.get('site-id'));
   const fakeParam = params.get('fake');
-  const fake = fakeParam && !['0', 'off', 'false', 'no'].includes(fakeParam.toLowerCase()) ? fakeParam : null;
+  const fakeOff = !!fakeParam && ['0', 'off', 'false', 'no'].includes(fakeParam.toLowerCase());
+  const fake = fakeParam && !fakeOff ? fakeParam : null;
   return {
     project,
     domain: domain || (fake ? 'www.example.com' : ''),
     domainKey: fake ? 'fake' : urlKey || (domain ? read(keyStore(domain)) : null),
     fake,
+    fakeOff,
     scenario: fake ? params.get('scenario') || '' : '',
     paidMedium: params.get('paid-medium') || '',
     ai,

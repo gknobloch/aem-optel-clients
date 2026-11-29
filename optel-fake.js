@@ -1042,6 +1042,7 @@ export async function fillPages(profile, {
   read, origin = profile.site || 'https://www.example.com', maxPages = 40, onProgress,
 } = {}) {
   const out = { ...profile };
+  const base = (() => { try { return new URL(origin).origin; } catch { return 'https://www.example.com'; } })();
   const pages = (profile.pages || []).map((pg) => ({ ...pg }));
   const todo = pages.filter((pg) => !pg.blocks || !pg.blocks.length).slice(0, maxPages);
   let done = 0;
@@ -1049,7 +1050,7 @@ export async function fillPages(profile, {
     const html = await read(pg.path).catch(() => null);
     done += 1;
     onProgress?.(done, todo.length);
-    if (html) pg.blocks = parsePlainHtml(html, new URL(origin).origin);
+    if (html) pg.blocks = parsePlainHtml(html, base);
   });
   const section = (p) => p.split('/').filter(Boolean)[0] || '';
   const filled = pages.filter((pg) => pg.blocks && pg.blocks.length);
@@ -1063,7 +1064,7 @@ export async function fillPages(profile, {
     if (!out[area] || !out[area].length) {
       // eslint-disable-next-line no-await-in-loop
       const html = await read(area === 'header' ? '/nav' : '/footer').catch(() => null);
-      const l = html ? [...new Set(parsePlainHtml(html, new URL(origin).origin).flatMap((b) => b.links))] : [];
+      const l = html ? [...new Set(parsePlainHtml(html, base).flatMap((b) => b.links))] : [];
       if (l.length) out[area] = l.slice(0, area === 'header' ? 12 : 20);
     }
   }

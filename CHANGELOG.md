@@ -34,9 +34,14 @@ change report shapes or classification results; read **Changed** before upgradin
   `engine/ew-panel/data.js`).
 - `extensions/experience-workspace/shared/data-source.js`: which data a panel shows (`?fake=`,
   then real Optel data when the site has it, then this browser, then the sheet's
-  `settings.data`, else the sheet) and a switch bar: Synthetic / Optel for this browser, For
+  `settings.data`, else the sheet; with no sheet, Optel and the key form) and a switch bar: Synthetic / Optel for this browser, For
   everyone writes the sheet. No bar once the site has Optel data; "No Optel data yet" when
   Optel is picked without any.
+- Review fixes: a switch while a panel loads drops the older load; `?fake=off` forces Optel in
+  every panel; the Cohorts panel fetches nothing but `cohorts.json` once it is published and
+  accepts `?optel-base=` only for the configured origin, the default, localhost or `file:`; a
+  bad `site` cell or a failed sheet read shows an error instead of "Loading"; the For everyone
+  select reads the sheet like `settingsFromSheet`; a sheet without `:names` is repaired.
 - Chat skill `extensions/experience-workspace/skills/optel-fake-data`: asks about the site and
   the demo story, then writes the sheet.
 

@@ -7,12 +7,12 @@
  * sign-in, so it needs no preview or publish and the numbers stay off the public site.
  *
  * Which data a panel shows, first match wins:
- *   1. ?fake=on|<profile url> in the library row URL
+ *   1. ?fake=on|off|<profile url> in the library row URL
  *   2. Optel when the site has Optel data (this browser has a domain key for the host);
  *      no switch is shown then
  *   3. this browser's choice (the switch in the panel header)
  *   4. the sheet's settings tab, data = fake | optel (the switch's "for everyone")
- *   5. auto: the sheet (or a generic site when there is none)
+ *   5. auto: the sheet; without one, Optel (the panel asks for the domain key, no switch)
  */
 
 const FAKE = '../../../optel-fake.js';
@@ -26,6 +26,15 @@ const modeStore = (project) => `optel-data:${project || 'standalone'}`;
 /** This browser's choice for the project: 'fake', 'optel' or null (follow the sheet). */
 export const browserMode = (project) => (MODES.includes(read(modeStore(project))) ? read(modeStore(project)) : null);
 export const setBrowserMode = (project, mode) => write(modeStore(project), MODES.includes(mode) ? mode : null);
+
+/** The sheet's settings.data, read like optel-fake.js settingsFromSheet: 'auto', 'fake' or 'optel'. */
+export function sheetModeOf(sheet) {
+  const t = sheet?.settings;
+  const rows = Array.isArray(t) ? t : t?.data || [];
+  const row = rows.find((r) => String(r.key ?? '').trim() === 'data');
+  const v = String(row?.value ?? '').trim().toLowerCase();
+  return ['auto', ...MODES].includes(v) ? v : 'auto';
+}
 
 /** DA source URL of a project's file: "org/site", "/optel/fake-data.json" → admin.da.live/source/org/site/… */
 export const sourceUrl = (project, path) => `https://admin.da.live/source/${project}${path.startsWith('/') ? '' : '/'}${path}`;
@@ -53,18 +62,20 @@ export async function readFakeSheet({ sdk, token, project, fetch: f = daFetcher(
  *   `fake` is the ?fake= value (url), or true when the sheet (or a generic site) supplies the data.
  */
 export function dataMode({
-  urlFake, browser, sheetMode, hasKey, hasSheet,
+  urlFake, urlOff, browser, sheetMode, hasKey, hasSheet,
 }) {
   if (urlFake) return { mode: 'fake', source: 'url', why: 'the library row URL has ?fake=', fake: urlFake };
   const fake = (source, why) => ({ mode: 'fake', source, why, fake: true });
   const optel = (source, why) => ({ mode: 'optel', source, why, fake: null });
+  if (urlOff) return optel('url', 'the library row URL has ?fake=off');
   // real data wins: once it is there, nobody can switch a panel back to synthetic numbers
   if (hasKey) return optel('data', 'this site has Optel data');
   if (browser === 'fake') return fake('browser', 'switched to synthetic in this browser');
   if (browser === 'optel') return optel('browser', 'switched to Optel in this browser');
   if (sheetMode === 'fake') return fake('sheet', 'the fake-data sheet says data = fake');
   if (sheetMode === 'optel') return optel('sheet', 'the fake-data sheet says data = optel');
-  return fake('auto', hasSheet ? 'no domain key yet: using the fake-data sheet' : 'no domain key and no fake-data sheet: a generic site');
+  // no sheet: the site never opted into synthetic data, so the panel asks for the domain key
+  return hasSheet ? fake('auto', 'no domain key yet: using the fake-data sheet') : optel('auto', 'no fake-data sheet');
 }
 
 /**
@@ -82,6 +93,7 @@ export async function resolveData({
   const sheetMode = sheet ? fakeMod.settingsFromSheet(sheet).data : null;
   const decision = dataMode({
     urlFake: S.fake && S.fake !== true ? S.fake : null,
+    urlOff: !!S.fakeOff,
     browser: browserMode(S.project),
     sheetMode,
     hasKey: !!(S.domainKey && S.domainKey !== 'fake'),
@@ -135,7 +147,11 @@ export async function completeProfile(profile, {
   return fillPages({ ...profile, pages }, { read: readPage, origin: profile.site || 'https://www.example.com', maxPages });
 }
 
-/** Change the sheet's settings.data (the switch's "for everyone"): read, modify, write the DA source. */
+/**
+ * Change the sheet's settings.data (the switch's "for everyone"): read, modify, write the DA
+ * source. The read is the latest copy, right before the write, and every other tab and row is
+ * written back as read; an edit saved in between those two requests would still be lost.
+ */
 export async function setSheetMode({
   sdk, token, project, mode, fetch: f = daFetcher(sdk, token),
 }) {
@@ -147,9 +163,10 @@ export async function setSheetMode({
   const multi = sheet[':type'] === 'multi-sheet';
   const settings = multi ? (sheet.settings ||= { total: 0, limit: 0, offset: 0, data: [] }) : null;
   if (!settings) throw new Error('the fake-data sheet has no settings tab');
-  if (multi && !sheet[':names'].includes('settings')) sheet[':names'].unshift('settings');
+  if (!Array.isArray(sheet[':names'])) sheet[':names'] = Object.keys(sheet).filter((k) => !k.startsWith(':'));
+  if (!sheet[':names'].includes('settings')) sheet[':names'].unshift('settings');
   const rows = settings.data;
-  const row = rows.find((r) => String(r.key).trim() === 'data');
+  const row = rows.find((r) => String(r.key ?? '').trim() === 'data');
   if (row) row.value = mode; else rows.unshift({ key: 'data', value: mode });
   settings.total = rows.length; settings.limit = rows.length;
   const body = new FormData();
@@ -211,8 +228,7 @@ export function dataSwitch({
     [['auto', 'For everyone: auto'], ['fake', 'For everyone: synthetic'], ['optel', 'For everyone: Optel']].forEach(([v, label]) => {
       const o = el('option', '', label); o.value = v; sel.append(o);
     });
-    const cur = sheet.settings?.data?.find((r) => r.key === 'data')?.value || 'auto';
-    sel.value = ['auto', ...MODES].includes(cur) ? cur : 'auto';
+    sel.value = sheetModeOf(sheet);
     sel.addEventListener('change', async () => {
       sel.disabled = true;
       try {
@@ -228,11 +244,14 @@ export function dataSwitch({
   return bar;
 }
 
-/** Put the switch at the top of the page, replacing the previous one; none when the site has Optel data. */
+/**
+ * Put the switch at the top of the page, replacing the previous one. None when the site has
+ * Optel data, nor on a site without a fake-data sheet that nobody switched (it looks as before).
+ */
 export function showDataSwitch(opts) {
   const doc = opts.doc || document;
   doc.querySelector('.optel-data')?.remove();
-  if (opts.decision.source === 'data') return null;
+  if (opts.decision.source === 'data' || (opts.decision.source === 'auto' && !opts.sheet)) return null;
   const bar = dataSwitch(opts);
   doc.body.prepend(bar);
   return bar;

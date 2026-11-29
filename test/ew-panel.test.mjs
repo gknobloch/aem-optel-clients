@@ -232,11 +232,31 @@ test('data source: the fake-data sheet sizes synthetic cohorts in the browser; a
     assert.deepEqual([none.mode, none.cohortsJson, none.decision.empty], ['optel', null, true]);
     published = { meta: { real: true }, rules: [] };
     store.set('optel-data:org/site', 'fake');
+    urls.length = 0;
     const real = await loadCohortsJson({ rules, sdk, bar: false });
+    assert.deepEqual(urls, ['/cohorts/cohorts.json'], 'published: no DA read, no remote code');
     assert.deepEqual([real.mode, real.decision.source], ['optel', 'data'], 'published data beats the browser');
     assert.deepEqual(real.cohortsJson.meta, { real: true });
   } finally {
     globalThis.fetch = realFetch;
+    delete globalThis.window;
+  }
+});
+
+test('data source: ?optel-base= only for the configured origin, the default, localhost or file:', async () => {
+  globalThis.window = { location: { search: '' } };
+  try {
+    const { baseOf, allowedBase } = await import(`../skills/homepage-cohorts/engine/ew-panel/data.js?t=${Date.now()}`);
+    const rules = { fakeData: { base: 'https://me.github.io/aem-optel-clients' } };
+    assert.equal(baseOf(rules, null), 'https://me.github.io/aem-optel-clients/');
+    assert.equal(baseOf(rules, 'https://me.github.io/other/'), 'https://me.github.io/other/');
+    assert.equal(baseOf(rules, 'https://evil.example/x/'), 'https://me.github.io/aem-optel-clients/');
+    assert.equal(baseOf({}, 'http://localhost:3000'), 'http://localhost:3000/');
+    assert.ok(allowedBase('https://keepthebyte.github.io/aem-optel-clients/', 'https://me.github.io/'));
+    assert.ok(allowedBase('file:///tmp/x/', null));
+    assert.ok(!allowedBase('http://me.github.io/', 'https://me.github.io/'));
+    assert.ok(!allowedBase('not a url', null));
+  } finally {
     delete globalThis.window;
   }
 });
