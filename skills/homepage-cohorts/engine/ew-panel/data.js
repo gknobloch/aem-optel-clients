@@ -13,6 +13,7 @@
  * rules.fakeData.base or ?optel-base= (default below). Synthetic numbers are labelled on
  * screen (the switch bar, cohorts.meta.fake) and never written to the site.
  */
+/* eslint-disable no-bitwise */
 export const OPTEL_BASE = 'https://keepthebyte.github.io/aem-optel-clients/';
 const DAYS = 56;
 
@@ -49,8 +50,12 @@ export async function fakeCohorts({
   rules, sheet, sdk, project, now = new Date(),
 }) {
   const day = now.toISOString().slice(0, 10);
-  const key = `cohorts-fake:${project}:${hash(JSON.stringify(sheet) + JSON.stringify(rules.rules || []))}:${day}`;
-  try { const hit = sessionStorage.getItem(key); if (hit) return JSON.parse(hit); } catch { /* no storage */ }
+  const id = hash(JSON.stringify(sheet) + JSON.stringify(rules.rules || []));
+  const key = `cohorts-fake:${project}:${id}:${day}`;
+  try {
+    const hit = sessionStorage.getItem(key);
+    if (hit) return JSON.parse(hit);
+  } catch { /* no storage */ }
   const [optel, fake, ds, { sizeCohorts }] = await Promise.all([
     remote(rules, 'optel-client.js'),
     remote(rules, 'optel-fake.js'),
@@ -58,7 +63,9 @@ export async function fakeCohorts({
     remote(rules, 'skills/homepage-cohorts/scripts/size-core.js'),
   ]);
   const paths = [].concat(rules.paths || '/');
-  const profile = await ds.completeProfile(fake.profileFromSheet(sheet), { sdk, project, path: paths[0] });
+  const profile = await ds.completeProfile(fake.profileFromSheet(sheet), {
+    sdk, project, path: paths[0],
+  });
   const domain = (() => { try { return new URL(profile.site).hostname; } catch { return 'www.example.com'; } })();
   const end = new Date(now); const start = new Date(now.getTime() - DAYS * 86400000);
   const { bundles } = await optel.loadBundles({
