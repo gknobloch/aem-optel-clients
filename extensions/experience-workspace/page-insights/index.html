@@ -262,7 +262,7 @@ input { font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border
 <script type="module">
 import { loadWeek, analyze, hourList, normalizePath, fmtNum, langName, fmtMs, aiPlatformLabel, configure, emptyPageNote, partialPacer } from '../shared/analyze.js';
 import { siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain } from '../shared/site.js';
-import { resolveData, showDataSwitch } from '../shared/data-source.js';
+import { resolveData, showDataSwitch, latest } from '../shared/data-source.js';
 
 const params = new URLSearchParams(location.search);
 /* site settings (../shared/site.js): resolved at boot, once the handshake names the project */
@@ -285,7 +285,7 @@ async function settleData() {
 function reload() {
   state.error = '';
   return settleData().then(run).catch((e) => {
-    state.gen = (state.gen || 0) + 1; state.loading = false; state.result = null;
+    nextLoad(); state.loading = false; state.result = null;
     state.error = `Could not settle the data source: ${e.message}`;
     console.warn('[page-insights] data source', e);
     render();
@@ -1052,10 +1052,10 @@ function render() {
 }
 
 let raf = 0;
+const nextLoad = latest();
 async function run() {
   if (!state.path) return;
-  state.gen = (state.gen || 0) + 1;
-  const gen = state.gen; const stale = () => gen !== state.gen;
+  const stale = nextLoad();
   if (!S.domain || !state.domainKey) { state.loading = false; render(); return; }
   configure({ paidMedium: S.paidMedium });
   state.loading = true; state.error = ''; state.done = 0; state.failed = 0;
@@ -1071,10 +1071,10 @@ async function run() {
   const livePromise = S.ai && state.token
     ? Promise.all([
       fetchAiLive(state.path, state.token, snap)
-        .then((live) => { if (live.page) { state.ai = live.page; state.aiMeta = live.meta; } else state.aiLiveError = live.reason; })
-        .catch((e) => { state.aiLiveError = e.message; console.warn('[page-insights] Brand Visibility live read failed, using the snapshot', e); }),
+        .then((live) => { if (stale()) return; if (live.page) { state.ai = live.page; state.aiMeta = live.meta; } else state.aiLiveError = live.reason; })
+        .catch((e) => { if (stale()) return; state.aiLiveError = e.message; console.warn('[page-insights] Brand Visibility live read failed, using the snapshot', e); }),
       fetchRefLive(state.path, state.token)
-        .then((ref) => { state.aiRef = ref; })
+        .then((ref) => { if (!stale()) state.aiRef = ref; })
         .catch((e) => console.warn('[page-insights] Brand Visibility referral read failed, using the snapshot', e)),
     ])
     : Promise.resolve();

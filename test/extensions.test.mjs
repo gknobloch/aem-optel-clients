@@ -204,6 +204,42 @@ test('data source: ?fake= beats real data, which beats this browser, the sheet a
   assert.equal(ds.browserMode('org/site'), null);
 });
 
+test('data source: latest() marks older loads stale; both sheet readers agree', async () => {
+  const next = ds.latest();
+  const a = next(); assert.equal(a(), false);
+  const b = next(); assert.deepEqual([a(), b()], [true, false]);
+  const { settingsFromSheet } = await import('../optel-fake.js');
+  [undefined, '', 'FAKE', ' optel ', 'nope', 'auto'].forEach((value) => {
+    const sheet = { ':type': 'multi-sheet', settings: { data: value === undefined ? [] : [{ key: 'data ', value }] } };
+    assert.equal(ds.sheetModeOf(sheet), settingsFromSheet(sheet).data, String(value));
+  });
+});
+
+/* just enough DOM for the switch bar */
+function stubDoc() {
+  const node = (tag) => ({
+    tag, children: [], dataset: {}, attrs: {}, textContent: '',
+    append(...c) { this.children.push(...c); }, prepend(c) { this.children.unshift(c); },
+    setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {},
+    get lastChild() { return this.children.at(-1); },
+  });
+  const doc = { head: node('head'), body: node('body'), createElement: node, getElementById: () => null };
+  doc.querySelector = () => null;
+  const tags = (n) => [n.tag, ...n.children.flatMap((c) => (c && c.tag ? tags(c) : []))];
+  return { doc, tags };
+}
+
+test('data source: no bar without a sheet, unless the panel asks for an explanation', () => {
+  const { doc, tags } = stubDoc();
+  const decision = ds.dataMode({ hasSheet: false, hasKey: false });
+  assert.equal(ds.showDataSwitch({ decision, sheet: null, doc }), null);
+  const bar = ds.showDataSwitch({ decision: { ...decision, empty: true }, sheet: null, doc, explain: true });
+  assert.equal(bar.dataset.empty, 'true');
+  assert.ok(!tags(bar).includes('button'), 'nothing to switch to');
+  const withSheet = ds.showDataSwitch({ decision: ds.dataMode({ hasSheet: true, sheetMode: 'auto' }), sheet: { settings: { data: [] } }, project: 'org/site', doc, explain: true });
+  assert.ok(tags(withSheet).includes('button'), 'a sheet: the switch');
+});
+
 /* a DA source stand-in: GET and PUT of org/site files */
 function daSource(files) {
   const calls = [];

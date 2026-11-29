@@ -42,6 +42,9 @@ change report shapes or classification results; read **Changed** before upgradin
   accepts `?optel-base=` only for the configured origin, the default, localhost or `file:`; a
   bad `site` cell or a failed sheet read shows an error instead of "Loading"; the For everyone
   select reads the sheet like `settingsFromSheet`; a sheet without `:names` is repaired.
+- Second review: the Cohorts panel still explains an empty state without a sheet (it has no
+  key form); Brand Visibility reads and Improve Impact's demo data no longer land after a newer
+  load (`latest()` in `data-source.js`, tested); one reader for the sheet's `settings.data`.
 - Chat skill `extensions/experience-workspace/skills/optel-fake-data`: asks about the site and
   the demo story, then writes the sheet.
 

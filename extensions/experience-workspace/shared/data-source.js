@@ -27,7 +27,16 @@ const modeStore = (project) => `optel-data:${project || 'standalone'}`;
 export const browserMode = (project) => (MODES.includes(read(modeStore(project))) ? read(modeStore(project)) : null);
 export const setBrowserMode = (project, mode) => write(modeStore(project), MODES.includes(mode) ? mode : null);
 
-/** The sheet's settings.data, read like optel-fake.js settingsFromSheet: 'auto', 'fake' or 'optel'. */
+/**
+ * Each call starts a load and returns its `stale()`: true once a newer load has started. A
+ * panel drops whatever an older load still delivers (the data switch, a saved key, demo data).
+ */
+export function latest() {
+  let gen = 0;
+  return () => { gen += 1; const mine = gen; return () => mine !== gen; };
+}
+
+/** The sheet's settings.data: 'auto', 'fake' or 'optel' (as optel-fake.js settingsFromSheet). */
 export function sheetModeOf(sheet) {
   const t = sheet?.settings;
   const rows = Array.isArray(t) ? t : t?.data || [];
@@ -90,7 +99,7 @@ export async function resolveData({
     sdk, token, project: S.project, ...(f ? { fetch: f } : {}),
   });
   const fakeMod = sheet ? await import(FAKE) : null;
-  const sheetMode = sheet ? fakeMod.settingsFromSheet(sheet).data : null;
+  const sheetMode = sheet ? sheetModeOf(sheet) : null;
   const decision = dataMode({
     urlFake: S.fake && S.fake !== true ? S.fake : null,
     urlOff: !!S.fakeOff,
@@ -193,7 +202,7 @@ const SWITCH_CSS = `
  * browser, and (when there is a sheet) the same for everyone. `onChange(mode)` re-runs the panel.
  */
 export function dataSwitch({
-  decision, sheet, sdk, token, project, onChange, doc = document,
+  decision, sheet, sdk, token, project, onChange, explain = false, doc = document,
 }) {
   if (!doc.getElementById('optel-data-css')) {
     const st = doc.createElement('style'); st.id = 'optel-data-css'; st.textContent = SWITCH_CSS; doc.head.append(st);
@@ -208,7 +217,8 @@ export function dataSwitch({
       : 'Optel data: sampled real traffic. '));
   t.append(el('span', 'why', `(${decision.why})`));
   bar.append(t);
-  if (decision.source === 'url') return bar;
+  // ?fake= decided, or only an explanation (`explain`: nothing to switch to)
+  if (decision.source === 'url' || explain) return bar;
   const btn = (mode, label) => {
     const b = el('button'); b.type = 'button'; b.append(el('span', '', label));
     b.setAttribute('aria-pressed', String(decision.mode === mode));
@@ -246,13 +256,16 @@ export function dataSwitch({
 
 /**
  * Put the switch at the top of the page, replacing the previous one. None when the site has
- * Optel data, nor on a site without a fake-data sheet that nobody switched (it looks as before).
+ * Optel data, nor on a site without a fake-data sheet that nobody switched (it looks as before),
+ * unless `explain`: then the bar only says why there is nothing (a panel without a key form).
  */
 export function showDataSwitch(opts) {
   const doc = opts.doc || document;
   doc.querySelector('.optel-data')?.remove();
-  if (opts.decision.source === 'data' || (opts.decision.source === 'auto' && !opts.sheet)) return null;
-  const bar = dataSwitch(opts);
+  if (opts.decision.source === 'data') return null;
+  const bare = opts.decision.source === 'auto' && !opts.sheet;
+  if (bare && !opts.explain) return null;
+  const bar = dataSwitch({ ...opts, explain: bare });
   doc.body.prepend(bar);
   return bar;
 }

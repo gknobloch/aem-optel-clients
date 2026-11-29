@@ -122,15 +122,13 @@ export async function loadCohortsJson({
     hasSheet: !!sheet,
   });
   if (decision.source === 'auto') {
-    decision.why = live ? 'cohorts.json is published' : `cohorts.json is not published: ${sheet ? 'using the fake-data sheet' : 'no fake-data sheet either'}`;
-  }
-  if (decision.mode === 'optel' && !live) {
-    decision.empty = true;
-    decision.why = `${decision.why}; /cohorts/cohorts.json is not published`;
-  }
+    decision.why = `/cohorts/cohorts.json is not published${sheet ? ': using the fake-data sheet' : ' and there is no fake-data sheet (/optel/fake-data)'}`;
+  } else if (decision.mode === 'optel') decision.why = `${decision.why}; /cohorts/cohorts.json is not published`;
+  if (decision.mode === 'optel') decision.empty = true;
   if (bar && document.body) {
+    // this panel has no key form: without a sheet the bar still says why it is empty
     ds.showDataSwitch({
-      decision, sheet, sdk, project, onChange,
+      decision, sheet, sdk, project, onChange, explain: true,
     });
   }
   if (decision.mode === 'optel') return { cohortsJson: live, mode: 'optel', decision };
