@@ -97,6 +97,61 @@ test('buildProfile reads the sitemap and the pages, skipping library and drafts'
   assert.ok(res.bundles.some((b) => b.events.some((e) => e.checkpoint === 'viewblock' && e.source === '.hero')));
 });
 
+test('fake-data sheet: a profile survives the round trip and loads as bundles', async () => {
+  const profile = {
+    site: 'https://www.site.com',
+    viewsPerDay: 800,
+    devices: { 'mobile:ios': 0.5, 'desktop:windows': 0.5 },
+    goals: ['/pricing', { path: '/demo', weight: 4 }],
+    scenarios: [{ name: 'campaign', from: START, to: END }],
+    pages: [{ path: '/', share: 0.5, blocks: [{ name: 'hero', links: ['/pricing'], media: 1, form: false }] }, { path: '/pricing', blocks: [] }],
+    header: ['/pricing'],
+  };
+  const sheet = JSON.parse(JSON.stringify(fake.sheetFromProfile(profile, { data: 'fake' })));
+  assert.equal(sheet[':type'], 'multi-sheet');
+  assert.deepEqual(sheet[':names'], fake.SHEET_TABS);
+  assert.equal(fake.settingsFromSheet(sheet).data, 'fake');
+  const back = fake.profileFromSheet(sheet);
+  ['site', 'viewsPerDay', 'devices', 'header'].forEach((k) => assert.deepEqual(back[k], profile[k], k));
+  assert.deepEqual(back.goals, [{ path: '/pricing' }, { path: '/demo', weight: 4 }]);
+  assert.deepEqual(back.pages[0].blocks, profile.pages[0].blocks);
+  const res = await optel.loadBundles({ domain: 'www.site.com', start: START, end: '2026-09-03', fake: sheet, fetch: noNetwork });
+  assert.ok(res.bundles.length > 0 && res.bundles.every((b) => b.fake));
+
+  const typed = fake.profileFromSheet({
+    settings: { data: [{ key: 'data', value: 'nonsense' }] },
+    site: { data: [{ key: 'viewsPerDay', value: '1200' }, { key: 'bots', value: '5%' }, { key: 'cwv', value: 'poor' }] },
+    pages: { data: [{ path: '/a', share: '', blocks: 'hero: /b /c; contact-form' }] },
+  });
+  assert.equal(typed.viewsPerDay, 1200);
+  assert.equal(typed.bots, 0.05);
+  assert.deepEqual(typed.pages[0].blocks.map((b) => [b.name, b.form]), [['hero', false], ['contact-form', true]]);
+  assert.deepEqual(typed.pages[0].blocks[0].links, ['/b', '/c']);
+  assert.equal(fake.settingsFromSheet({ settings: { data: [{ key: 'data', value: 'nonsense' }] } }).data, 'auto');
+});
+
+test('fake: goals draw clicks, referrers send the referral visits', async () => {
+  const pages = [
+    { path: '/', share: 0.5, blocks: [{ name: 'cards', links: ['/blog', '/start-here'], media: 1, form: false }] },
+    { path: '/blog', share: 0.3, blocks: [] },
+    { path: '/start-here', share: 0.2, blocks: [] },
+  ];
+  const share = (bs, path) => {
+    const clicks = bs.flatMap((b) => b.events.filter((e) => e.checkpoint === 'click' && e.target));
+    return clicks.filter((e) => e.target.endsWith(path)).length / Math.max(1, clicks.length);
+  };
+  const base = (await load({ site: 'https://www.example.com', pages })).bundles;
+  const goal = (await load({ site: 'https://www.example.com', pages, goals: [{ path: '/start-here', weight: 6 }] })).bundles;
+  assert.ok(share(goal, '/start-here') > share(base, '/start-here') * 1.3, `${share(goal, '/start-here')} vs ${share(base, '/start-here')}`);
+
+  const ref = (await load({ site: 'https://www.example.com', pages, referrers: { 'https://portal.example.org/': 1 } })).bundles;
+  const sources = (bs) => bs.flatMap((b) => b.events.filter((e) => e.checkpoint === 'enter').map((e) => e.source || ''));
+  const defaults = /g2\.com|capterra|techcrunch|ycombinator|gartner|medium\.com/;
+  assert.ok(sources(ref).some((s) => s.includes('portal.example.org')));
+  assert.ok(!sources(ref).some((s) => defaults.test(s)), 'the sheet referrers replace the default ones');
+  assert.ok(sources(base).some((s) => defaults.test(s)));
+});
+
 test('CLI --fake needs no key and labels the output', () => {
   const env = { ...process.env };
   delete env.OPTEL_DOMAIN_KEY;

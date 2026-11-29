@@ -181,3 +181,69 @@ test('partial analyses are paced by their cost', () => {
   t += 1500; assert.equal(pace.due(), false, '1.5 s later: still under 5 x 400 ms');
   t += 600; assert.equal(pace.due(), true);
 });
+
+const ds = await import(new URL('shared/data-source.js', EW));
+const { sheetFromProfile } = await import('../optel-fake.js');
+
+test('data source: ?fake= beats this browser, which beats the sheet, which beats auto', () => {
+  const m = (o) => ds.dataMode({
+    urlFake: null, browser: null, sheetMode: 'auto', hasKey: false, hasSheet: true, ...o,
+  });
+  assert.equal(m({ urlFake: 'on', browser: 'optel', sheetMode: 'optel', hasKey: true }).source, 'url');
+  assert.deepEqual([m({ browser: 'optel', sheetMode: 'fake' }).mode, m({ browser: 'fake', hasKey: true }).mode], ['optel', 'fake']);
+  assert.deepEqual([m({ sheetMode: 'optel' }).mode, m({ sheetMode: 'fake', hasKey: true }).mode], ['optel', 'fake']);
+  assert.deepEqual([m({ hasKey: true }).mode, m({}).mode], ['optel', 'fake']);
+  assert.match(m({ hasSheet: false }).why, /generic/);
+  ds.setBrowserMode('org/site', 'optel');
+  assert.equal(ds.browserMode('org/site'), 'optel');
+  ds.setBrowserMode('org/site', null);
+  assert.equal(ds.browserMode('org/site'), null);
+});
+
+/* a DA source stand-in: GET and PUT of org/site files */
+function daSource(files) {
+  const calls = [];
+  const f = async (url, opts = {}) => {
+    const p = new URL(url).pathname.replace(/^\/source\/org\/[^/]+/, '');
+    calls.push([opts.method || 'GET', p]);
+    if (opts.method === 'PUT') { files[p] = await opts.body.get('data').text(); return { ok: true, status: 200 }; }
+    const body = files[p];
+    return body == null ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
+  };
+  return { f, calls, files };
+}
+
+test('data source: no key, a sheet → its profile, pages without blocks read from the DA source', async () => {
+  const sheet = sheetFromProfile({ site: 'https://www.site.com', viewsPerDay: 900, pages: [{ path: '/', share: 0.6 }, { path: '/pricing', share: 0.4 }] });
+  const { f, calls } = daSource({
+    '/optel/fake-data.json': JSON.stringify(sheet),
+    '/index.html': '<body><main><div><div class="hero"><a href="/pricing">Pricing</a><img src="x"></div></div></main></body>',
+    '/pricing.html': '<body><main><div><div class="cards"></div></div></main></body>',
+    '/nav.html': '<a href="/pricing">Pricing</a><a href="/contact">Contact</a>',
+  });
+  const S = siteSettings(new URLSearchParams(''), 'org/fresh');
+  const r = await ds.resolveData({
+    S, params: new URLSearchParams(''), path: '/new', fetch: f,
+  });
+  assert.equal(r.decision.mode, 'fake');
+  assert.equal(r.S.domainKey, 'fake');
+  assert.equal(r.S.domain, 'www.site.com');
+  assert.deepEqual(r.S.fake.pages.map((p) => [p.path, p.blocks.map((b) => b.name).join()]), [['/', 'hero'], ['/pricing', 'cards'], ['/new', 'hero']]);
+  assert.deepEqual(r.S.fake.header, ['/pricing', '/contact']);
+  assert.ok(calls.some(([, p]) => p === '/new.html'), 'the open page is read too');
+
+  const live = await ds.resolveData({ S: { ...S, domain: 'www.site.com', domainKey: 'k' }, params: new URLSearchParams(''), fetch: f });
+  assert.deepEqual([live.decision.mode, live.S.fake, live.S.domainKey], ['optel', null, 'k']);
+  const none = await ds.resolveData({ S, params: new URLSearchParams(''), fetch: daSource({}).f });
+  assert.deepEqual([none.decision.mode, none.S.fake, none.sheet], ['fake', true, null]);
+});
+
+test('data source: "for everyone" writes settings.data back to the sheet', async () => {
+  const src = daSource({ '/optel/fake-data.json': JSON.stringify(sheetFromProfile({}, { data: 'auto' })) });
+  globalThis.FormData ||= class { constructor() { this.m = new Map(); } append(k, v) { this.m.set(k, v); } get(k) { return this.m.get(k); } };
+  await ds.setSheetMode({ project: 'org/site', mode: 'optel', fetch: src.f });
+  const saved = JSON.parse(src.files['/optel/fake-data.json']);
+  assert.equal(saved.settings.data.find((r) => r.key === 'data').value, 'optel');
+  assert.deepEqual(src.calls.map(([m]) => m), ['GET', 'PUT']);
+  await assert.rejects(ds.setSheetMode({ project: 'org/site', mode: 'nope', fetch: src.f }), /auto, fake or optel/);
+});

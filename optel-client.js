@@ -340,7 +340,8 @@ export const redact = (url) => String(url).replace(/(domainkey=)[^&]+/i, '$1***'
  * @param {typeof fetch} [o.fetch]       custom fetch (tests, proxies)
  * @param {string}   [o.endpoint]        bundler base URL, e.g. your own proxy that adds the key server-side
  * @param {object|true} [o.fake]         no data yet? Synthetic bundles from optel-fake.js (next to this file):
- *                                       a profile object, or true for a generic site. No key, no network.
+ *                                       a profile object, a fake-data sheet (DA multi-sheet JSON), or true
+ *                                       for a generic site. No key, no network.
  *                                       Every bundle has `fake: true`; never present the numbers as measured.
  * @returns {Promise<{ bundles: object[], granularity: string, start: Date, end: Date, files: number, split: number, failed: {slot: Date, granularity: string, error: string}[], fake: boolean }>}
  *
@@ -365,7 +366,8 @@ export async function loadBundles({
     } catch (err) {
       throw new Error(`fake data needs optel-fake.js next to optel-client.js (${err.message})`);
     }
-    const profile = fake === true ? {} : fake;
+    let profile = fake === true ? {} : fake;
+    if (mod.isSheet?.(profile)) profile = mod.profileFromSheet(profile);
     fetchImpl = mod.fakeFetch(profile);
     endpoint = BUNDLER;
     domainKey = domainKey || 'fake';
@@ -1919,8 +1921,8 @@ Reports
 
 Other
   --fake [profile]     no data yet: synthetic bundles from optel-fake.js, no key, no network. profile is a
-                       profile.json (node optel-fake.js profile --site …), a site URL to read pages from, or
-                       nothing for a generic site. Env: OPTEL_FAKE=<same>. Output says fake everywhere.
+                       profile.json (node optel-fake.js profile --site …), a fake-data sheet (optel-fake.js sheet),
+                       a site URL to read pages from, or nothing for a generic site. Env: OPTEL_FAKE=<same>. Output says fake everywhere.
   --scenario a,b       with --fake: ai-growth, cwv-regression, dead-click-hotspot, broken-link, campaign,
                        agent-surge, experiment (node optel-fake.js scenarios). Env: OPTEL_FAKE_SCENARIO
   --key <key>          domain key (prefer the OPTEL_DOMAIN_KEY env var: keeps it out of shell history)

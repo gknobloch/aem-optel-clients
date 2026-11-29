@@ -143,6 +143,7 @@ details.acc .body { padding: 2px 0 8px; }
 <script type="module">
 import { deriveFindings, headerMetrics, framingLine, createLog, payloadFromInsights, stardustBrief, fmtNum, fmtPct } from './rules.js';
 import { siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain } from '../shared/site.js';
+import { resolveData, showDataSwitch } from '../shared/data-source.js';
 
 const params = new URLSearchParams(location.search);
 const app = document.getElementById('app');
@@ -187,12 +188,17 @@ const state = { payload: null, derived: null, sdk: null, requested: {}, note: ''
 /* site settings (../shared/site.js): resolved at boot, once the handshake names the project */
 let S = siteSettings(params);
 
-if (S.fake) {
-  const b = document.createElement('p');
-  b.setAttribute('role', 'note');
-  b.textContent = 'Synthetic data (optel-fake.js, ?fake=): not real traffic. Never present these numbers as measured.';
-  b.style.cssText = 'margin:0;padding:6px 10px;background:#fff3cd;color:#664d03;font:600 12px/1.4 system-ui,sans-serif;border-bottom:1px solid #e6c766;position:sticky;top:0;z-index:10';
-  document.body.prepend(b);
+/* Optel or synthetic (../shared/data-source.js): the URL's ?fake=, this browser's switch, the
+   site's fake-data sheet in DA, else Optel when a domain key is known. Settled before each load. */
+async function settleData(path) {
+  const r = await resolveData({
+    S: siteSettings(params, S.project), sdk: state.sdk, token: state.sdk?.token, params, path: path || '/',
+  });
+  S = r.S;
+  showDataSwitch({
+    decision: r.decision, sheet: r.sheet, sdk: state.sdk, token: state.sdk?.token, project: S.project,
+    onChange: () => start(state.path),
+  });
 }
 /* Experience Workspace names a tool panel after its library row title, lowercased with
    hyphens: "Page Insights" is page-insights. ?insights-panel= when the row is named otherwise. */
@@ -536,6 +542,7 @@ async function start(path) {
   app.replaceChildren(h('p', 'stamp', 'Loading…'));
   let payload;
   try {
+    if (!params.get('fixture')) await settleData(path);
     payload = await loadPayload(path);
   } catch (e) {
     // a wrong key is refused on the first file (OptelError, status 401/403)

@@ -129,6 +129,8 @@ export const DEFAULT_PROFILE = {
   languages: {
     'en-US': 0.68, 'en-GB': 0.1, 'de-DE': 0.08, 'fr-FR': 0.06, 'es-ES': 0.05, 'pt-BR': 0.03,
   },
+  goals: null, // conversion paths (['/pricing', '/demo']): paid visits land there, links to them get more clicks; default: demo|trial|pricing|register|contact|signup
+  referrers: null, // { 'https://partner.example/': 0.5, ... }: who sends the 'referral' visits; default: review and news sites
   header: null, // links in the header nav (paths or URLs); default: the top pages
   footer: null, // links in the footer; default: the next pages
   pages: null, // [{ path, share?, blocks: [{ name, links: [], media: 0, form: false }] }]; default: a generic site
@@ -309,6 +311,12 @@ export function compileProfile(input = {}, { now = new Date() } = {}) {
   const scenario = (name) => scenarios.find((s) => s.name === name);
 
   const deepScore = (pg) => pg.path.split('/').filter(Boolean).length;
+  const goalList = (p.goals || []).map((g) => (typeof g === 'string' ? { path: g } : g)).filter((g) => g && g.path);
+  const goalWeight = new Map(goalList.map((g) => [g.path, Number(g.weight) || 2.5]));
+  const isGoal = goalList.length ? (path) => goalWeight.has(path) : (path) => /demo|trial|pricing|register|contact|signup/.test(path);
+  const referrers = p.referrers && Object.keys(p.referrers).length
+    ? Object.entries(p.referrers).map(([u, w]) => [/^https?:/i.test(u) ? u : `https://${u}/`, Number(w) || 0]).filter(([, w]) => w > 0)
+    : REFERRALS.map((u) => [u, 1]);
   const ctx = {
     ...p,
     cwv,
@@ -321,10 +329,13 @@ export function compileProfile(input = {}, { now = new Date() } = {}) {
     scenarios,
     scenario,
     pageWeights: pages.map((pg) => [pg, pg.share]),
+    isGoal,
+    goalWeight: (link) => (goalList.length ? goalWeight.get(link) || 1 : 1),
+    referrers,
     // AI assistants cite deep pages more than search does; paid sends people to conversion pages
     landing: {
       ai: pages.map((pg) => [pg, pg.share ** 0.5 * (1 + deepScore(pg))]),
-      paid: pages.map((pg) => [pg, pg.share * (/demo|trial|pricing|register|contact|signup/.test(pg.path) ? 6 : 1)]),
+      paid: pages.map((pg) => [pg, pg.share * (isGoal(pg.path) ? 6 : 1)]),
     },
   };
   ctx.perHour = (t) => {
@@ -391,7 +402,7 @@ function acquisition(r, source, ctx) {
     case 'email': return {
       enter: '', utm: [['utm_source', 'newsletter'], ['utm_medium', 'email'], ['utm_campaign', pick(r, ['monthly_digest', 'product_update', 'webinar_invite'])]], email: chance(r, 0.5) ? ['marketo', 'mkt_tok'] : null,
     };
-    case 'referral': return { enter: pick(r, REFERRALS) };
+    case 'referral': return { enter: pickW(r, ctx.referrers) };
     case 'internal': return { enter: `https://support.${regDomain}/` };
     case 'campaign': {
       const s = ctx.scenario('campaign');
@@ -541,7 +552,7 @@ function makeBundle(ctx, r, hourStart, domain, force = {}) {
   let clicked = false;
   if (chance(r, Math.min(0.95, ctx.engagement * (mobile ? 0.85 : 1.1) * sourceLift * variantLift * (glance ? 0.1 : 1)))) {
     const targets = [];
-    seen.forEach((b) => b.links.forEach((l) => targets.push([`.${b.name} a`, l, 3])));
+    seen.forEach((b) => b.links.forEach((l) => targets.push([`.${b.name} a`, l, 3 * ctx.goalWeight(l)])));
     ctx.header.forEach((l) => targets.push([mobile ? 'header button' : 'header .nav-sections a', l, 1]));
     if (seen.length === blocks.length) ctx.footer.forEach((l) => targets.push(['footer a', l, 0.4]));
     const n = chance(r, 0.25) ? 2 : 1;
@@ -839,24 +850,224 @@ export async function buildProfile({
   };
 }
 
+/** A DA sheet (multi-sheet JSON with a `settings` or `site` tab) rather than a profile. */
+export const isSheet = (x) => !!x && typeof x === 'object' && (x[':type'] === 'multi-sheet' || Array.isArray(x.settings?.data) || Array.isArray(x.site?.data));
+
 /**
  * Turn what a user typed into a profile object:
- *   true | '1' | 'true' → {} (generic site); 'https://…' → buildProfile; 'file.json' → read it (Node);
- *   an object → itself. `scenarios` ('ai-growth,cwv-regression' or an array) are added.
+ *   true | '1' | 'true' → {} (generic site); 'https://….json' → fetch it (profile or sheet);
+ *   'https://…' → buildProfile; 'file.json' → read it (Node); an object → itself.
+ *   A fake-data sheet (DA multi-sheet JSON) becomes a profile through profileFromSheet.
+ *   `scenarios` ('ai-growth,cwv-regression' or an array) are added.
  */
-export async function resolveProfile(input, { scenarios, fetch: fetchImpl, onProgress } = {}) {
+export async function resolveProfile(input, { scenarios, fetch: fetchImpl = globalThis.fetch, onProgress } = {}) {
   let profile;
   if (input == null || input === true || input === '1' || input === 'true' || input === '') profile = {};
   else if (typeof input === 'object') profile = { ...input };
-  else if (/^https?:\/\//i.test(input)) profile = await buildProfile({ site: input, fetch: fetchImpl, onProgress });
+  else if (/^https?:\/\/[^?#]+\.json([?#]|$)/i.test(input)) {
+    const res = await fetchImpl(input);
+    if (!res.ok) throw new Error(`fake profile ${input}: HTTP ${res.status}`);
+    profile = await res.json();
+  } else if (/^https?:\/\//i.test(input)) profile = await buildProfile({ site: input, fetch: fetchImpl, onProgress });
   else {
     const { readFile } = await import('node:fs/promises');
     profile = JSON.parse(await readFile(input, 'utf8'));
   }
+  // eslint-disable-next-line no-use-before-define
+  if (isSheet(profile)) profile = profileFromSheet(profile);
   const extra = typeof scenarios === 'string' ? scenarios.split(',').map((s) => s.trim()).filter(Boolean) : (scenarios || []);
   if (extra.length) profile.scenarios = [...(profile.scenarios || []), ...extra];
   compileProfile(profile); // fail early on a bad scenario or cwv value
   return profile;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   §6b THE FAKE-DATA SHEET: a profile as a DA spreadsheet authors can edit
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Where a site keeps its fake-data sheet in DA. Read from the DA source with the
+ * author's sign-in (admin.da.live/source/{org}/{site}/optel/fake-data.json): it does
+ * not have to be previewed or published, so the numbers stay out of the public site.
+ */
+export const FAKE_SHEET_PATH = '/optel/fake-data.json';
+
+/**
+ * Tabs of the sheet, in order. `settings.data` is the switch the panels read:
+ * auto (Optel when a domain key is known, else this sheet), fake, or optel.
+ *   settings   key | value   data, note
+ *   site       key | value   scalar profile fields (viewsPerDay, cwv, consent, ...) plus industry, audience
+ *   devices    key | share   mobile:ios, desktop:windows, ...
+ *   sources    key | share   direct, search, paid-search, social, paid-social, ai, email, referral, internal
+ *   referrers  key | share   who sends the referral visits (URL or host)
+ *   languages  key | share   en-US, de-DE, ...
+ *   goals      path | weight | label   conversion pages
+ *   scenarios  name | from | to | options (JSON)
+ *   pages      path | share | blocks   blocks empty: read from the page; else JSON or "hero: /a /b; cards"
+ *   links      area | href   header and footer links
+ */
+export const SHEET_TABS = ['settings', 'site', 'devices', 'sources', 'referrers', 'languages', 'goals', 'scenarios', 'pages', 'links'];
+export const DATA_MODES = ['auto', 'fake', 'optel'];
+const SITE_KEYS = ['about', 'site', 'industry', 'audience', 'seed', 'viewsPerDay', 'weight', 'monthFactor', 'growth', 'timezoneOffset', 'entryShare', 'bots', 'engagement', 'glance', 'deadClicks', 'formRate', 'submitRate', 'errors', 'missingResources', 'cwv', 'consent', 'pageLanguage'];
+const MAPS = ['devices', 'sources', 'referrers', 'languages'];
+
+const cell = (v) => {
+  if (v == null) return '';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+};
+const num = (v) => {
+  const s = String(v ?? '').trim();
+  if (s === '') return null;
+  const n = Number(s.replace(/%$/, ''));
+  if (Number.isNaN(n)) return null;
+  return s.endsWith('%') ? n / 100 : n;
+};
+const scalar = (v) => {
+  const s = String(v ?? '').trim();
+  if (s === '') return undefined;
+  if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
+  if (/^(null|none)$/i.test(s)) return null;
+  const n = num(s);
+  if (n != null) return n;
+  if (/^[[{]/.test(s)) { try { return JSON.parse(s); } catch { /* keep the text */ } }
+  return s;
+};
+const tab = (rows) => ({
+  total: rows.length, limit: rows.length, offset: 0, data: rows,
+});
+const rowsOf = (sheet, name) => {
+  const t = sheet?.[name];
+  if (Array.isArray(t)) return t;
+  if (Array.isArray(t?.data)) return t.data;
+  // a single-sheet file holds only one table: treat it as `pages` when it has paths
+  if (name === 'pages' && Array.isArray(sheet?.data) && sheet.data.some((r) => r.path)) return sheet.data;
+  return [];
+};
+
+/** "hero: /a /b; cards; contact-form" → blocks; JSON passes through. */
+export function parseBlocks(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return null;
+  if (s.startsWith('[')) { try { return JSON.parse(s); } catch { return null; } }
+  return s.split(/;|\n/).map((part) => part.trim()).filter(Boolean).map((part) => {
+    const [name, rest = ''] = part.split(/:(.*)/s);
+    const links = rest.split(/[\s,]+/).filter((l) => l.startsWith('/') || /^https?:/i.test(l));
+    const n = name.trim();
+    return {
+      name: n, links, media: /hero|cards|columns|logos|carousel|image/.test(n) ? 1 : 0, form: /form/i.test(n),
+    };
+  });
+}
+
+/** A profile (optel-fake.js profile output) → the DA multi-sheet JSON of the fake-data sheet. */
+export function sheetFromProfile(profile = {}, { data = 'auto', note } = {}) {
+  const p = { ...profile };
+  const tabs = {
+    settings: [
+      { key: 'data', value: data },
+      { key: 'note', value: note || 'SYNTHETIC DATA for optel-fake.js: not real traffic. data = auto (Optel when a domain key is known, else this sheet), fake or optel.' },
+    ],
+    site: SITE_KEYS.filter((k) => p[k] !== undefined).map((k) => ({ key: k, value: cell(p[k]) })),
+    goals: (p.goals || []).map((g) => (typeof g === 'string' ? { path: g, weight: '', label: '' } : { path: g.path, weight: cell(g.weight), label: g.label || '' })),
+    scenarios: (p.scenarios || []).map((s) => {
+      const { name, from, to, ...options } = typeof s === 'string' ? { name: s } : s;
+      return {
+        name, from: cell(from), to: cell(to), options: Object.keys(options).length ? JSON.stringify(options) : '',
+      };
+    }),
+    pages: (p.pages || []).map((pg) => ({ path: pg.path, share: cell(pg.share), blocks: pg.blocks?.length ? JSON.stringify(pg.blocks) : '' })),
+    links: [...(p.header || []).map((href) => ({ area: 'header', href })), ...(p.footer || []).map((href) => ({ area: 'footer', href }))],
+  };
+  MAPS.forEach((m) => { tabs[m] = Object.entries(p[m] || {}).map(([key, share]) => ({ key, share: cell(share) })); });
+  const out = { ':names': SHEET_TABS, ':version': 3, ':type': 'multi-sheet' };
+  SHEET_TABS.forEach((t) => { out[t] = tab(tabs[t] || []); });
+  return out;
+}
+
+/** The `settings` tab as an object: { data: 'auto'|'fake'|'optel', note, ... }. */
+export function settingsFromSheet(sheet) {
+  const s = Object.fromEntries(rowsOf(sheet, 'settings').filter((r) => r.key).map((r) => [String(r.key).trim(), String(r.value ?? '').trim()]));
+  const data = String(s.data || 'auto').toLowerCase();
+  return { ...s, data: DATA_MODES.includes(data) ? data : 'auto' };
+}
+
+/**
+ * The DA sheet (multi-sheet JSON from the DA source or a published .json) → a profile for
+ * compileProfile. Empty cells fall back to DEFAULT_PROFILE; pages without blocks get them
+ * from fillPages (or the generator's generic blocks).
+ */
+export function profileFromSheet(sheet) {
+  const p = { fake: true };
+  rowsOf(sheet, 'site').forEach((r) => {
+    const k = String(r.key || '').trim();
+    const v = scalar(r.value);
+    if (k && v !== undefined) p[k] = v;
+  });
+  MAPS.forEach((m) => {
+    const rows = rowsOf(sheet, m).map((r) => [String(r.key || '').trim(), num(r.share)]).filter(([k, v]) => k && v != null && v >= 0);
+    if (rows.length) p[m] = Object.fromEntries(rows);
+  });
+  const goals = rowsOf(sheet, 'goals').filter((r) => String(r.path || '').trim()).map((r) => ({
+    path: String(r.path).trim(), ...(num(r.weight) != null ? { weight: num(r.weight) } : {}), ...(r.label ? { label: r.label } : {}),
+  }));
+  if (goals.length) p.goals = goals;
+  const scenarios = rowsOf(sheet, 'scenarios').filter((r) => String(r.name || '').trim()).map((r) => {
+    let options = {};
+    if (String(r.options || '').trim()) {
+      try { options = JSON.parse(r.options); } catch { throw new Error(`fake-data sheet, scenarios: options of ${r.name} is not JSON`); }
+    }
+    return {
+      name: String(r.name).trim(), ...options, ...(r.from ? { from: String(r.from).trim() } : {}), ...(r.to ? { to: String(r.to).trim() } : {}),
+    };
+  });
+  if (scenarios.length) p.scenarios = scenarios;
+  const pages = rowsOf(sheet, 'pages').filter((r) => String(r.path || '').trim()).map((r) => ({
+    path: String(r.path).trim(), ...(num(r.share) != null ? { share: num(r.share) } : {}), blocks: parseBlocks(r.blocks) || [],
+  }));
+  if (pages.length) p.pages = pages;
+  const links = rowsOf(sheet, 'links');
+  ['header', 'footer'].forEach((area) => {
+    const l = links.filter((r) => String(r.area || '').trim().toLowerCase() === area && r.href).map((r) => String(r.href).trim());
+    if (l.length) p[area] = l;
+  });
+  return p;
+}
+
+/**
+ * Give pages without blocks the blocks of their page: `read(path)` returns the page's HTML
+ * (.plain.html, or the DA source) or null. Pages it cannot read borrow a sibling's blocks;
+ * `nav` and `footer` fill the header and footer links when the sheet has none.
+ */
+export async function fillPages(profile, {
+  read, origin = profile.site || 'https://www.example.com', maxPages = 40, onProgress,
+} = {}) {
+  const out = { ...profile };
+  const pages = (profile.pages || []).map((pg) => ({ ...pg }));
+  const todo = pages.filter((pg) => !pg.blocks || !pg.blocks.length).slice(0, maxPages);
+  let done = 0;
+  await pool(todo, 6, async (pg) => {
+    const html = await read(pg.path).catch(() => null);
+    done += 1;
+    onProgress?.(done, todo.length);
+    if (html) pg.blocks = parsePlainHtml(html, new URL(origin).origin);
+  });
+  const section = (p) => p.split('/').filter(Boolean)[0] || '';
+  const filled = pages.filter((pg) => pg.blocks && pg.blocks.length);
+  pages.forEach((pg) => {
+    if (pg.blocks && pg.blocks.length) return;
+    const twin = filled.find((q) => q.path !== '/' && section(q.path) === section(pg.path));
+    pg.blocks = (twin || filled.find((q) => q.path === '/') || filled[0])?.blocks || [];
+  });
+  out.pages = pages;
+  for (const area of ['header', 'footer']) {
+    if (!out[area] || !out[area].length) {
+      // eslint-disable-next-line no-await-in-loop
+      const html = await read(area === 'header' ? '/nav' : '/footer').catch(() => null);
+      const l = html ? [...new Set(parsePlainHtml(html, new URL(origin).origin).flatMap((b) => b.links))] : [];
+      if (l.length) out[area] = l.slice(0, area === 'header' ? 12 : 20);
+    }
+  }
+  return out;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -872,8 +1083,13 @@ Build a profile from a site's pages (query-index.json or sitemap.xml, plus each 
 List the scenarios and their options
   node optel-fake.js scenarios
 
+Turn a profile into the fake-data sheet authors edit in DA (upload it to /optel/fake-data.json),
+or a sheet back into a profile
+  node optel-fake.js sheet --from profile.json | --site https://main--site--org.aem.live [--data auto|fake|optel] [--out fake-data.json]
+  node optel-fake.js profile --from fake-data.json [--out profile.json]
+
 Use it (no domain key, no network)
-  node optel-client.js --fake [profile.json | https://site | (nothing: generic site)] [--scenario a,b] --report summary
+  node optel-client.js --fake [profile.json | fake-data.json | https://site | (nothing: generic site)] [--scenario a,b] --report summary
   OPTEL_FAKE=profile.json OPTEL_FAKE_SCENARIO=ai-growth node optel-client.js --report ai --last 30d
 
 Every bundle has fake: true and the CLI's meta says so. Never present fake numbers as measured.`;
@@ -900,8 +1116,18 @@ async function cli(argv) {
     process.stdout.write(`${JSON.stringify(list, null, 2)}\n`);
     return;
   }
-  if (cmd !== 'profile') throw new Error(`Unknown command "${cmd}" (see --help)`);
-  if (!args.site) throw new Error('profile needs --site https://…');
+  if (cmd !== 'profile' && cmd !== 'sheet') throw new Error(`Unknown command "${cmd}" (see --help)`);
+  const write = async (obj) => {
+    const text = `${JSON.stringify(obj, null, 2)}\n`;
+    if (args.out) { const { writeFile } = await import('node:fs/promises'); await writeFile(args.out, text); } else process.stdout.write(text);
+  };
+  if (args.from) {
+    const profile = await resolveProfile(args.from);
+    if (cmd === 'sheet') await write(sheetFromProfile(profile, { data: args.data || 'auto' }));
+    else await write(profile);
+    return;
+  }
+  if (!args.site) throw new Error(`${cmd} needs --site https://… or --from file.json`);
   const overrides = {};
   if (args['views-per-day']) overrides.viewsPerDay = Number(args['views-per-day']);
   if (args.cwv) overrides.cwv = args.cwv;
@@ -916,8 +1142,7 @@ async function cli(argv) {
   compileProfile(profile);
   const blocks = new Set(profile.pages.flatMap((p) => p.blocks.map((b) => b.name)));
   process.stderr.write(`\r${profile.pages.length} pages, ${blocks.size} block types, header ${profile.header ? profile.header.length : 'default'} links\n`);
-  const text = `${JSON.stringify(profile, null, 2)}\n`;
-  if (args.out) { const { writeFile } = await import('node:fs/promises'); await writeFile(args.out, text); } else process.stdout.write(text);
+  await write(cmd === 'sheet' ? sheetFromProfile(profile, { data: args.data || 'auto' }) : profile);
 }
 
 function invokedDirectly() {

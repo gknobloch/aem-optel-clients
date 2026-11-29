@@ -1,0 +1,228 @@
+/*
+ * Where a panel's telemetry comes from: Optel, or synthetic data from the site's
+ * fake-data sheet in DA.
+ *
+ * The sheet is /optel/fake-data in the site's DA content (optel-fake.js sheet, or the
+ * optel-fake-data chat skill, writes it). Panels read its DA source with the author's
+ * sign-in, so it needs no preview or publish and the numbers stay off the public site.
+ *
+ * Which data a panel shows, first match wins:
+ *   1. ?fake=on|<profile url> in the library row URL
+ *   2. this browser's choice (the switch in the panel header)
+ *   3. the sheet's settings tab, data = fake | optel (the switch's "for everyone")
+ *   4. auto: Optel when this browser has a domain key for the host, else the sheet
+ *      (or a generic site when there is none)
+ */
+
+const FAKE = '../../../optel-fake.js';
+export const SHEET_PATH = '/optel/fake-data.json';
+const MODES = ['fake', 'optel'];
+
+const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const write = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage blocked */ } };
+const modeStore = (project) => `optel-data:${project || 'standalone'}`;
+
+/** This browser's choice for the project: 'fake', 'optel' or null (follow the sheet). */
+export const browserMode = (project) => (MODES.includes(read(modeStore(project))) ? read(modeStore(project)) : null);
+export const setBrowserMode = (project, mode) => write(modeStore(project), MODES.includes(mode) ? mode : null);
+
+/** DA source URL of a project's file: "org/site", "/optel/fake-data.json" → admin.da.live/source/org/site/… */
+export const sourceUrl = (project, path) => `https://admin.da.live/source/${project}${path.startsWith('/') ? '' : '/'}${path}`;
+
+/** fetch with the author's sign-in: the SDK's daFetch, else a bearer token. */
+function daFetcher(sdk, token) {
+  if (typeof sdk?.actions?.daFetch === 'function') return (url, opts) => sdk.actions.daFetch(url, opts);
+  const t = token || sdk?.token;
+  return (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) } });
+}
+
+/** The project's fake-data sheet (DA multi-sheet JSON), or null when there is none or it cannot be read. */
+export async function readFakeSheet({ sdk, token, project, fetch: f = daFetcher(sdk, token) }) {
+  if (!project) return null;
+  try {
+    const res = await f(sourceUrl(project, SHEET_PATH));
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+
+/**
+ * Which data to show, and why.
+ * @returns {{ mode: 'fake'|'optel', source: 'url'|'browser'|'sheet'|'auto', why: string, fake: string|true|null }}
+ *   `fake` is the ?fake= value (url), or true when the sheet (or a generic site) supplies the data.
+ */
+export function dataMode({
+  urlFake, browser, sheetMode, hasKey, hasSheet,
+}) {
+  if (urlFake) return { mode: 'fake', source: 'url', why: 'the library row URL has ?fake=', fake: urlFake };
+  const fake = (source, why) => ({ mode: 'fake', source, why, fake: true });
+  const optel = (source, why) => ({ mode: 'optel', source, why, fake: null });
+  if (browser === 'fake') return fake('browser', 'switched to synthetic in this browser');
+  if (browser === 'optel') return optel('browser', 'switched to Optel in this browser');
+  if (sheetMode === 'fake') return fake('sheet', 'the fake-data sheet says data = fake');
+  if (sheetMode === 'optel') return optel('sheet', 'the fake-data sheet says data = optel');
+  if (hasKey) return optel('auto', 'a domain key is known for this site');
+  return fake('auto', hasSheet ? 'no domain key yet: using the fake-data sheet' : 'no domain key and no fake-data sheet: a generic site');
+}
+
+/**
+ * Settle a panel's site settings (shared/site.js) on Optel or fake data.
+ * @returns {Promise<{ S: object, decision: object, sheet: object|null, profile: object|null }>}
+ *   S.fake is then a profile object (sheet), the ?fake= value, or null for Optel.
+ */
+export async function resolveData({
+  S, sdk, token, params, path = '/', fetch: f,
+}) {
+  const sheet = await readFakeSheet({
+    sdk, token, project: S.project, ...(f ? { fetch: f } : {}),
+  });
+  const fakeMod = sheet ? await import(FAKE) : null;
+  const sheetMode = sheet ? fakeMod.settingsFromSheet(sheet).data : null;
+  const decision = dataMode({
+    urlFake: S.fake && S.fake !== true ? S.fake : null,
+    browser: browserMode(S.project),
+    sheetMode,
+    hasKey: !!(S.domainKey && S.domainKey !== 'fake'),
+    hasSheet: !!sheet,
+  });
+  if (decision.mode === 'optel') {
+    return {
+      S: { ...S, fake: null, scenario: '' }, decision, sheet, profile: null,
+    };
+  }
+  let profile = null;
+  if (decision.source !== 'url' && sheet) {
+    profile = await completeProfile(fakeMod.profileFromSheet(sheet), {
+      sdk, token, project: S.project, path, ...(f ? { fetch: f } : {}),
+    });
+  }
+  const host = (() => { try { return profile?.site ? new URL(profile.site).hostname : ''; } catch { return ''; } })();
+  return {
+    S: {
+      ...S,
+      fake: profile || decision.fake,
+      scenario: params?.get('scenario') || S.scenario || '',
+      domain: S.domain || host || 'www.example.com',
+      domainKey: 'fake',
+    },
+    decision,
+    sheet,
+    profile,
+  };
+}
+
+/**
+ * Pages of the sheet without blocks (and the open page, when the sheet lacks it) get their
+ * blocks from the DA source; header and footer links from /nav and /footer.
+ */
+export async function completeProfile(profile, {
+  sdk, token, project, path = '/', fetch: f = daFetcher(sdk, token), maxPages = 12,
+}) {
+  const { fillPages } = await import(FAKE);
+  const open = path.replace(/\/index$/, '/') || '/';
+  const pages = [...(profile.pages || [])];
+  if (pages.length && !pages.some((pg) => pg.path === open)) pages.push({ path: open, share: 0.05, blocks: [] });
+  const readPage = async (p) => {
+    const res = await f(sourceUrl(project, `${p === '/' ? '/index' : p.replace(/\/$/, '/index')}.html`));
+    return res.ok ? res.text() : null;
+  };
+  return fillPages({ ...profile, pages }, { read: readPage, origin: profile.site || 'https://www.example.com', maxPages });
+}
+
+/** Change the sheet's settings.data (the switch's "for everyone"): read, modify, write the DA source. */
+export async function setSheetMode({
+  sdk, token, project, mode, fetch: f = daFetcher(sdk, token),
+}) {
+  if (!['auto', ...MODES].includes(mode)) throw new Error(`data mode ${mode}: use auto, fake or optel`);
+  const url = sourceUrl(project, SHEET_PATH);
+  const res = await f(url);
+  if (!res.ok) throw new Error(`no fake-data sheet at ${SHEET_PATH} (HTTP ${res.status})`);
+  const sheet = await res.json();
+  const multi = sheet[':type'] === 'multi-sheet';
+  const settings = multi ? (sheet.settings ||= { total: 0, limit: 0, offset: 0, data: [] }) : null;
+  if (!settings) throw new Error('the fake-data sheet has no settings tab');
+  if (multi && !sheet[':names'].includes('settings')) sheet[':names'].unshift('settings');
+  const rows = settings.data;
+  const row = rows.find((r) => String(r.key).trim() === 'data');
+  if (row) row.value = mode; else rows.unshift({ key: 'data', value: mode });
+  settings.total = rows.length; settings.limit = rows.length;
+  const body = new FormData();
+  body.append('data', new Blob([JSON.stringify(sheet)], { type: 'application/json' }));
+  const put = await f(url, { method: 'PUT', body });
+  if (!put.ok) throw new Error(`saving the fake-data sheet failed (HTTP ${put.status})`);
+  return sheet;
+}
+
+const SWITCH_CSS = `
+.optel-data{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:6px 10px;font:600 12px/1.4 system-ui,sans-serif;border-bottom:1px solid;position:sticky;top:0;z-index:10}
+.optel-data[data-mode=fake]{background:#fff3cd;color:#664d03;border-color:#e6c766}
+.optel-data[data-mode=optel]{background:#eef5ff;color:#0b3d91;border-color:#b7cff5}
+.optel-data .t{flex:1;min-width:180px}
+.optel-data .why{font-weight:400;opacity:.8}
+.optel-data button,.optel-data select{font:inherit;font-weight:600;padding:2px 8px;border-radius:6px;border:1px solid currentColor;background:#fff;color:inherit;cursor:pointer}
+.optel-data button[aria-pressed=true]{background:currentColor}
+.optel-data button[aria-pressed=true] span{color:#fff}
+`;
+
+/**
+ * The switch at the top of a panel: what it shows and why, Synthetic ⇄ Optel for this
+ * browser, and (when there is a sheet) the same for everyone. `onChange(mode)` re-runs the panel.
+ */
+export function dataSwitch({
+  decision, sheet, sdk, token, project, onChange, doc = document,
+}) {
+  if (!doc.getElementById('optel-data-css')) {
+    const st = doc.createElement('style'); st.id = 'optel-data-css'; st.textContent = SWITCH_CSS; doc.head.append(st);
+  }
+  const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const bar = el('div', 'optel-data'); bar.setAttribute('role', 'note'); bar.dataset.mode = decision.mode;
+  const t = el('span', 't', decision.mode === 'fake'
+    ? 'Synthetic data (optel-fake.js): not real traffic. Never present these numbers as measured. '
+    : 'Optel data: sampled real traffic. ');
+  t.append(el('span', 'why', `(${decision.why})`));
+  bar.append(t);
+  if (decision.source === 'url') return bar;
+  const btn = (mode, label) => {
+    const b = el('button'); b.type = 'button'; b.append(el('span', '', label));
+    b.setAttribute('aria-pressed', String(decision.mode === mode));
+    b.title = mode === 'fake' ? 'Show synthetic data in this browser' : 'Show Optel data in this browser';
+    b.addEventListener('click', () => { if (decision.mode !== mode) { setBrowserMode(project, mode); onChange(mode); } });
+    return b;
+  };
+  bar.append(btn('fake', 'Synthetic'), btn('optel', 'Optel'));
+  if (decision.source === 'browser') {
+    const reset = el('button', '', 'Follow the site'); reset.type = 'button';
+    reset.title = 'Forget this browser\'s choice and use the site default';
+    reset.addEventListener('click', () => { setBrowserMode(project, null); onChange(null); });
+    bar.append(reset);
+  }
+  if (sheet && project) {
+    const sel = el('select'); sel.setAttribute('aria-label', 'Data for everyone on this site');
+    [['auto', 'For everyone: auto'], ['fake', 'For everyone: synthetic'], ['optel', 'For everyone: Optel']].forEach(([v, label]) => {
+      const o = el('option', '', label); o.value = v; sel.append(o);
+    });
+    const cur = sheet.settings?.data?.find((r) => r.key === 'data')?.value || 'auto';
+    sel.value = ['auto', ...MODES].includes(cur) ? cur : 'auto';
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      try {
+        await setSheetMode({
+          sdk, token, project, mode: sel.value,
+        });
+        setBrowserMode(project, null);
+        onChange(sel.value);
+      } catch (e) { sel.disabled = false; t.lastChild.textContent = `(${e.message})`; }
+    });
+    bar.append(sel);
+  }
+  return bar;
+}
+
+/** Put the switch at the top of the page, replacing the previous one. */
+export function showDataSwitch(opts) {
+  const doc = opts.doc || document;
+  doc.querySelector('.optel-data')?.remove();
+  const bar = dataSwitch(opts);
+  doc.body.prepend(bar);
+  return bar;
+}

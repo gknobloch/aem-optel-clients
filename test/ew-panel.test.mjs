@@ -195,3 +195,44 @@ test('source label: one path as is, many as "first +N more", old comma lists too
   assert.equal(pathLabel({ path: '/' }), '/');
   assert.equal(pathLabel({}), '');
 });
+
+test('data source: the fake-data sheet sizes synthetic cohorts in the browser; ?fake=off reads cohorts.json', async () => {
+  const { pathToFileURL } = await import('node:url');
+  const { sheetFromProfile } = await import('../optel-fake.js');
+  const base = pathToFileURL(`${process.cwd()}/`).href;
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  globalThis.window = { location: { search: `?optel-base=${encodeURIComponent(base)}` } };
+  globalThis.sessionStorage = storage; globalThis.localStorage = storage;
+  const sheet = sheetFromProfile({
+    site: 'https://www.example.com', seed: 3, viewsPerDay: 300, referrers: { 'https://portal.example/': 1 },
+    pages: [{ path: '/', share: 0.6, blocks: [{ name: 'hero', links: ['/pricing'] }] }, { path: '/pricing', share: 0.4, blocks: [] }],
+  });
+  const published = { meta: { real: true }, rules: [] };
+  const urls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    if (String(url) === '/cohorts/cohorts.json') return new Response(JSON.stringify(published));
+    if (String(url).endsWith('/optel/fake-data.json')) return new Response(JSON.stringify(sheet));
+    return new Response('', { status: 404 });
+  };
+  try {
+    const { loadCohortsJson } = await import(`../skills/homepage-cohorts/engine/ew-panel/data.js?t=${Date.now()}`);
+    const sdk = { context: { org: 'org', repo: 'site' }, token: 't' };
+    store.set('optel-data:org/site', 'fake');
+    const fake = await loadCohortsJson({ rules, sdk, bar: false });
+    assert.equal(fake.mode, 'fake');
+    assert.equal(fake.decision.source, 'browser');
+    assert.equal(fake.cohortsJson.meta.fake, true);
+    assert.ok(fake.cohortsJson.rules.some((r) => r.share > 0));
+    assert.ok(urls.some((u) => u === 'https://admin.da.live/source/org/site/optel/fake-data.json'));
+    store.delete('optel-data:org/site');
+    const auto = await loadCohortsJson({ rules, sdk, bar: false });
+    assert.equal(auto.mode, 'optel');
+    assert.deepEqual(auto.cohortsJson.meta, { real: true });
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.window;
+  }
+});

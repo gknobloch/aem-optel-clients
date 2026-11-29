@@ -262,17 +262,23 @@ input { font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border
 <script type="module">
 import { loadWeek, analyze, hourList, normalizePath, fmtNum, langName, fmtMs, aiPlatformLabel, configure, emptyPageNote, partialPacer } from '../shared/analyze.js';
 import { siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain } from '../shared/site.js';
+import { resolveData, showDataSwitch } from '../shared/data-source.js';
 
 const params = new URLSearchParams(location.search);
 /* site settings (../shared/site.js): resolved at boot, once the handshake names the project */
 let S = siteSettings(params);
 
-if (S.fake) {
-  const b = document.createElement('p');
-  b.setAttribute('role', 'note');
-  b.textContent = 'Synthetic data (optel-fake.js, ?fake=): not real traffic. Never present these numbers as measured.';
-  b.style.cssText = 'margin:0;padding:6px 10px;background:#fff3cd;color:#664d03;font:600 12px/1.4 system-ui,sans-serif;border-bottom:1px solid #e6c766;position:sticky;top:0;z-index:10';
-  document.body.prepend(b);
+/* Optel or synthetic (../shared/data-source.js): the URL's ?fake=, this browser's switch, the
+   site's fake-data sheet in DA, else Optel when a domain key is known. Settled before each load. */
+async function settleData() {
+  const r = await resolveData({
+    S: siteSettings(params, S.project), sdk: state.sdk, token: state.token, params, path: state.path || '/',
+  });
+  S = r.S; state.domainKey = S.domainKey; state.result = null;
+  showDataSwitch({
+    decision: r.decision, sheet: r.sheet, sdk: state.sdk, token: state.token, project: S.project,
+    onChange: () => { settleData().then(run); },
+  });
 }
 const EXPLORER = 'https://tools.aem.live/tools/optel/oversight/explorer.html';
 /* AI surface: chatbot fetches from Adobe Brand Visibility. Off unless the row URL says
@@ -886,7 +892,7 @@ function standaloneLink() {
   u.search = ''; u.hash = '';
   u.searchParams.set('path', state.path || '/');
   u.searchParams.set('domain', S.domain);
-  if (S.fake) { u.searchParams.set('fake', S.fake); if (S.scenario) u.searchParams.set('scenario', S.scenario); }
+  if (S.fake) { u.searchParams.set('fake', typeof S.fake === 'string' ? S.fake : 'on'); if (S.scenario) u.searchParams.set('scenario', S.scenario); }
   return u.toString();
 }
 
@@ -976,7 +982,7 @@ function setupForm() {
   save.addEventListener('click', () => {
     const d = normalizeDomain(domain.value); const v = input.value.trim(); if (!d || !v) return;
     rememberDomain(S.project, d); rememberKey(d, v);
-    S = siteSettings(params, S.project); state.domainKey = S.domainKey; state.error = ''; run();
+    state.error = ''; settleData().then(run);
   });
   [domain, input].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); }));
   if (needDomain) card.append(h('div', 'row', domain));
@@ -1099,7 +1105,7 @@ state.domainKey = S.domainKey;
 state.token = params.get('token') || null; /* standalone testing only; in EW the handshake supplies it */
 if (params.get('path')) {
   state.path = normalizePath(params.get('path'));
-  run();
+  settleData().then(run);
 } else {
   /* DA SDK handshake: the canvas posts { ready, project, context, token } plus a
      MessagePort ~750ms after the iframe loads. `?nx=<ref>` imports the SDK from
@@ -1115,7 +1121,7 @@ if (params.get('path')) {
     S = siteSettings(params, projectKey(sdk)); state.domainKey = S.domainKey;
     state.path = normalizePath(ctx.path || '/');
     state.token = params.get('token') || sdk.token || null;
-    run();
+    settleData().then(run);
   }).catch((e) => { clearTimeout(bootTimer); app.replaceChildren(h('p', 'stamp', `Could not load the DA SDK: ${e.message}`)); });
 }
 </script>

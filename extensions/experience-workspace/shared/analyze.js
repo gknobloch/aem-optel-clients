@@ -67,19 +67,23 @@ export async function loadWeek({
 }
 
 /**
- * The optel-fake.js profile for a panel with ?fake=: `on` (a generic site) or the URL of a
- * profile.json (node optel-fake.js profile --site ...), which must be served with CORS. The
- * open page is added when the profile does not have it, so every page has telemetry.
+ * The optel-fake.js profile for a panel in fake mode: `on` (a generic site), the URL of a
+ * profile.json or fake-data sheet (served with CORS), or a profile or sheet object
+ * (shared/data-source.js reads the site's sheet from DA). The open page is added when the
+ * profile does not have it, so every page has telemetry.
  */
 export async function fakeProfile({ fake, scenario, path = '/' }) {
+  const mod = await import('../../../optel-fake.js');
   let profile = {};
-  if (/^https?:\/\//i.test(fake)) {
+  if (fake && typeof fake === 'object') profile = fake;
+  else if (/^https?:\/\//i.test(fake)) {
     const res = await fetch(fake);
     if (!res.ok) throw new Error(`fake profile ${fake}: HTTP ${res.status}`);
     profile = await res.json();
   }
-  const { resolveProfile, genericPages } = await import('../../../optel-fake.js');
-  const pages = profile.pages?.length ? profile.pages : genericPages();
+  if (mod.isSheet(profile)) profile = mod.profileFromSheet(profile);
+  const { resolveProfile, genericPages } = mod;
+  const pages = profile.pages?.length ? [...profile.pages] : genericPages();
   const open = normalizePath(path);
   if (!pages.some((pg) => normalizePath(pg.path) === open)) pages.push({ path: open, share: 0.5, blocks: pages[0]?.blocks || [] });
   return resolveProfile({ ...profile, pages }, { scenarios: scenario });
