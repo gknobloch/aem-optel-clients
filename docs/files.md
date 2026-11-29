@@ -43,7 +43,10 @@ one topic), `scripts/` (run with Node, no packages) and examples to copy.
 | `data-report` | `report.example.json` (the build copies `templates/report.html` beside it) | `fetch-join.js`, `build.js` | – |
 
 `extensions/experience-workspace/` holds two older panels (Page Insights, Improve Impact) that
-read Optel directly for any site; its README says how to add them.
+read Optel directly for any site; its README says how to add them. Beside them:
+`shared/data-source.js` (which data a panel shows: Optel or the fake-data sheet, and the switch
+bar) and `skills/optel-fake-data/SKILL.md`, the chat skill that writes the fake-data sheet. It
+is installed in the site's DA config, not in your agent's skills folder.
 
 ## 2. The customer workspace
 
@@ -103,6 +106,12 @@ version in the commit.
 | `/brand-visibility/brand-visibility.json` | `panel-data.js`, uploaded | Brand visibility panel | Each run |
 | `/brand-visibility/focus.json` | The Brand visibility panel, from the team's choices | Brand visibility panel | Never by hand: the panel writes it. A new run keeps it |
 
+One file is never previewed either: `/optel/fake-data.json`, the fake-data sheet. The
+`optel-fake-data` chat skill writes it (or `node optel-fake.js sheet --from profile.json`, uploaded);
+Page Insights, Improve Impact and the Cohorts panels read the DA source with the author's sign-in
+while there is no Optel data. Refresh it when the site's pages or the demo story change; delete
+it, or set `settings` → `data` to `optel`, once real data is there.
+
 Upload and preview, never publish: `PUT …/source/<path>`, then `POST …/preview/<path>` on a
 Source Bus site (`references/install.md` of `homepage-cohorts`, `references/panel.md` of
 `brand-visibility`). Then check the `.aem.page` URL answers 200 and the `.aem.live` URL 404.
@@ -111,6 +120,8 @@ Source Bus site (`references/install.md` of `homepage-cohorts`, `references/pane
 
 The panels are registered as `library` rows in the site's editor config (`/config/editor/da.json`
 on a Source Bus site, the `library` sheet on a DA site). The rows hold paths only, no data.
+Chat skills are rows of the `skills` sheet (key, content, status `approved`), their text in
+`/.da/skills/<name>.md`; the Skills Editor (`https://da.live/apps/skills#/{org}/{site}`) writes both.
 
 ## Refresh a customer, end to end
 
