@@ -9,6 +9,15 @@
  *     whole plan, can be drafted in the chat (setPrompt, not sent), or its page opened.
  * The data (/brand-visibility/brand-visibility.json) is written by the skill run.
  * Outside the workspace (opened directly, or with ?path=) choices are not saved.
+ * It is the site-wide side of the Brand Visibility Advisor, whose rail (rail/) is about one page,
+ * and shows a topic the way the rail does (advisor.js): a reading in one sentence, the path a
+ * question takes (asked, named, found, engaged), the changes waiting and the topic's pages
+ * ranked, with the notes folded. Found, engaged and the ranking come from the page index
+ * (pages.json and its site files). A change whose page has a draft (drafts.json) says so and
+ * leads to it.
+ *   3 People: who cares for which topic and what each person did (people.js). The people file
+ *     and the activity log are saved like the choices. A signed-in person who is not listed can
+ *     add themselves; anybody listed can add a colleague by name and address (kept as a hash).
  */
 import {
   JOBS, CHOICES, CHOICE_LABEL, choiceOf, filtered, counts, compact, change,
@@ -16,7 +25,23 @@ import {
   GOALS, goalLabel, byGoal,
 } from './model.js';
 
-const DATA = '/brand-visibility/brand-visibility.json';
+import {
+  topicsOf, topicReading, standingOf, waitingOf, pageKey, dateLabel, draftStatus, fingerprint,
+  plainUrl, workspaceHash, previewOrigin,
+} from './rail/page-model.js';
+import {
+  personId, nameOf, peopleOf, addPerson, ownerOf, contributorsOf, setOwner, setContributor,
+  topicsOfPerson, historyOfPerson, historyOfTopic, suggestedOwner, taskOf, taskLabel, eventLine,
+  forPerson,
+} from './people.js';
+import { loadTeam, saveDoc } from './store.js';
+import {
+  h as node, light, avatar, jobBadge, disclosure, topicPath, aboutPath, ownerLine, waitingList,
+  rankedPages, RANK_WHY, TASK_CLASS,
+} from './advisor.js';
+
+const BASE = '/brand-visibility';
+const DATA = `${BASE}/brand-visibility.json`;
 const CHOICES_PATH = 'brand-visibility/focus.json';
 const params = new URLSearchParams(window.location.search);
 const app = document.getElementById('app');
@@ -25,7 +50,8 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const state = {
   data: null,
   saved: null,
-  view: params.get('view') === 'plan' ? 'plan' : 'decide',
+  view: ['plan', 'people'].includes(params.get('view')) ? params.get('view') : 'decide',
+  team: null, // the people file, the activity log and who is signed in (store.js)
   filter: 'all',
   sort: { key: 'prompts', dir: -1 },
   selected: params.get('topic'),
@@ -33,6 +59,11 @@ const state = {
   token: null,
   target: null,
   save: { status: 'idle', error: null },
+  pages: {}, // the page index: key → page, from pages.json and its site files
+  pagesMeta: null,
+  demo: {}, // the key of a real page → the demo page that stands for it
+  drafts: {}, // the id of a change → the draft of its page, with its status
+  ctx: null,
 };
 
 const h = (tag, cls, ...kids) => {
@@ -63,7 +94,16 @@ const link = (cls, label, href) => {
   a.rel = 'noopener';
   return a;
 };
-const jobChip = (job) => h('span', `job job-${job.toLowerCase()}`, h('i', 'dot'), job);
+const jobChip = (job) => h('span', `job job-${job.toLowerCase()}`, h('i', 'job-dot'), job);
+// in Experience Workspace a link leaves the panel: it names the preview site in full
+const onSite = (path) => `${state.actions ? previewOrigin(state.ctx) : ''}${path}`;
+// the topic as the rail knows it: its job, the team's choice, why
+const topicOf = (t) => topicsOf(
+  { topics: [{ id: t.id }] },
+  state.data.themes,
+  state.saved,
+  state.data.meta,
+)[0];
 const goalTag = (goal) => h('span', `goal-tag goal-tag-${goal || 'seen'}`, goal === 'chosen' ? 'Chosen' : 'Seen');
 const canSave = () => !!(state.token && state.target);
 const canDraft = () => typeof state.actions?.setPrompt === 'function';
@@ -85,18 +125,11 @@ async function saveChoice(id, choice) {
   state.save = { status: canSave() ? 'saving' : 'local', error: null };
   render();
   if (!canSave()) return;
-  const { org, site } = state.target;
-  const base = `https://api.aem.live/${org}/sites/${site}`;
-  const auth = { Authorization: `Bearer ${state.token}` };
   try {
-    const put = await fetch(`${base}/source/${CHOICES_PATH}`, {
-      method: 'PUT',
-      headers: { ...auth, 'Content-Type': 'application/json' },
-      body: JSON.stringify(state.saved, null, 1),
-    });
-    if (!put.ok) throw new Error(`saving returned ${put.status}`);
-    const pre = await fetch(`${base}/preview/${CHOICES_PATH}`, { method: 'POST', headers: auth });
-    if (!pre.ok) throw new Error(`preview returned ${pre.status}`);
+    // the file as the store has it now, with this one choice changed
+    const edit = (doc) => choicesDoc(doc, id, choice);
+    state.saved = await saveDoc(state.target, state.token, CHOICES_PATH, edit);
+    await state.team.record({ type: 'choice', topic: id, value: choice });
     state.save = { status: 'saved', error: null };
   } catch (e) {
     state.saved = prev;
@@ -104,6 +137,22 @@ async function saveChoice(id, choice) {
   }
   render();
 }
+
+// A change to the people file, shown at once and then saved, with the event it is logged as
+async function saveTeam(edit, event) {
+  state.save = { status: 'saving', error: null };
+  const saving = state.team.update(edit, event);
+  render();
+  try {
+    await saving;
+    state.save = { status: 'saved', error: null };
+  } catch (e) {
+    state.save = { status: 'error', error: e.message };
+  }
+  render();
+}
+const me = () => (state.team.known ? state.team.me.id : null);
+const canEditTeam = () => state.team.canSave && state.team.known;
 
 function choiceControl(theme) {
   const cur = choiceOf(theme, state.saved);
@@ -130,21 +179,35 @@ function saveStatus() {
 
 /* ---------- header ---------- */
 
+// who is looking: their name, or the way to get on the list
+function viewer() {
+  const { team } = state;
+  if (team.known) {
+    const name = nameOf(team.people, team.me.id);
+    return node('span', { class: 'owner viewer', title: `Signed in as ${name}` }, avatar(name, 'you'), name);
+  }
+  if (team.canSave) {
+    return btn('secondary', `Add me (${team.me.name})`, () => saveTeam((doc) => addPerson(doc, team.me.id, team.me.name), { type: 'joined' }));
+  }
+  return null;
+}
+
 function header() {
   const focus = planOf(state.data.themes, state.saved);
   const n = focus.reduce((a, t) => a + (t.suggestions?.length || 0), 0);
-  const tab = (id, num, label, extra) => btn(`tab${state.view === id ? ' on' : ''}`, [h('span', 'step', num), label, extra ? h('span', 'count', extra) : null], () => {
+  const tab = (id, num, label, extra) => btn(`tab${state.view === id ? ' on' : ''}`, [h('span', 'tab-num', num), label, extra ? h('span', 'count', extra) : null], () => {
     state.view = id;
     render();
   }, { role: 'tab', 'aria-selected': String(state.view === id) });
-  const tabs = h('nav', 'tabs', tab('decide', '1', 'Decide', `${focus.length} on Focus`), tab('plan', '2', 'Plan', `${n} changes`));
+  const tabs = h('nav', 'tabs', tab('decide', '1', 'Decide', `${focus.length} on Focus`), tab('plan', '2', 'Plan', `${n} changes`), tab('people', '3', 'People', `${peopleOf(state.team.people).length}`));
   tabs.setAttribute('role', 'tablist');
   return h(
     'header',
     'top',
-    h('div', 'title', h('p', 'intro', 'Choose where to improve brand visibility by selecting which topics to claim, defend or win.'), h('span', 'muted', `Data as of ${state.data.meta.asOf}`)),
+    h('div', 'top-title', h('h1', null, 'Brand Visibility Advisor'), h('p', 'intro muted', `Choose which topics to claim, defend or win. Data as of ${dateLabel(state.data.meta.asOf)}.`)),
     tabs,
     saveStatus(),
+    viewer(),
   );
 }
 
@@ -262,7 +325,7 @@ function map(themes) {
   });
   const legend = h(
     'div',
-    'legend',
+    'map-legend',
     JOBS.map((j) => jobChip(j)),
     h('span', 'key', h('i', 'k-focus'), 'Focus'),
     h('span', 'key', h('i', 'k-watch'), 'Watch'),
@@ -320,7 +383,7 @@ function table(themes) {
     bar.style.setProperty('--w', `${(100 * t.standing.share) / maxShare}%`);
     tr.append(
       h('td', 'topic', name, t.strategy.named ? h('span', 'tag', word('growth')) : null),
-      h('td', null, jobChip(t.job)),
+      h('td', null, jobBadge(t.job)),
       h('td', 'num', compact(t.potential.prompts)),
       h('td', null, h('div', 'share', h('span', 'num', `${t.standing.share}%`), bar)),
       h('td', 'num', t.standing.peer?.ratio ? `${t.standing.peer.ratio}×` : '–'),
@@ -357,6 +420,7 @@ function table(themes) {
 
 /* ---------- 1 Decide: the side pane ---------- */
 
+// The figures the path does not show, folded under it
 function facts(t) {
   const { potential: p, standing: st, strategy } = t;
   // topic volumes step month to month: the raw change can mislead, so a like-for-like one wins
@@ -365,20 +429,18 @@ function facts(t) {
   return h(
     'dl',
     'facts',
-    h('dt', null, 'Asked'),
-    h('dd', null, `${compact(p.prompts)} prompts a month`, d != null ? h('span', 'muted', ` (${d > 0 ? '+' : ''}${d}% ${since})`) : null),
+    d != null ? h('dt', null, 'Asked') : null,
+    d != null ? h('dd', null, `${d > 0 ? '+' : ''}${d}% ${since}`) : null,
     h('dt', null, 'Visits'),
     h('dd', null, `${compact(p.visits)} on the sites, ${compact(p.aiVisits)} from AI assistants`),
     h('dt', null, 'By site'),
     h('dd', null, Object.entries(p.bySite).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `${k} ${compact(v)}`)
       .join(' · ')),
-    h('dt', null, 'In answers'),
-    h('dd', null, `${st.share}% of brand mentions${st.rank ? `, rank ${st.rank}` : ''}. Named most: ${(st.leaders || []).map(([n, c]) => `${n} ${compact(c)}`).join(', ')}.`),
+    st.rank ? h('dt', null, 'In answers') : null,
+    st.rank ? h('dd', null, `Rank ${st.rank} by brand mentions`) : null,
     h('dt', null, word('peers')),
     h('dd', null, st.peer?.ratio ? `${st.peer.ratio}× the ${word('peer')} (${peerName(st.peer)})` : '–'),
-    st.tracked ? h('dt', null, 'Tracked') : null,
-    st.tracked ? h('dd', null, st.tracked) : null,
     h('dt', null, 'Strategy'),
     h('dd', null, strategy.text, strategy.source ? h('span', 'muted', ` · ${strategy.source}`) : null),
   );
@@ -400,37 +462,124 @@ function dataSources() {
     h('p', 'source-used', x.used),
     h('p', 'muted', x.detail),
   ));
-  return h('section', 'sources', h('h2', null, 'Data sources'), h('p', 'muted', summary), h('ul', null, rows));
+  return [`Data sources: ${summary}`, h('section', 'sources', h('ul', null, rows))];
+}
+
+// A change in a list: the draft of its page, if there is one, and the way to it
+function draftLine(x) {
+  const d = state.drafts[x.id];
+  const demo = state.demo[pageKey(x.page)];
+  if (!d && !demo) return null;
+  const to = (label, href) => node('a', {
+    class: 'swc-Link', href: onSite(href), target: '_blank', rel: 'noopener',
+  }, label);
+  if (!d) return h('p', 'draft-line', to('Open the demo page with the Advisor', `${demo}/?rail`));
+  const [variant, label] = {
+    prepared: ['positive', 'A draft is ready'], edited: ['notice', 'A draft, edited by a person'], stale: ['notice', 'A draft, out of date'], missing: ['neutral', 'A draft is listed, not found'],
+  }[d.status];
+  let open = to('Preview the change in the page', `${d.page}/?rail`);
+  // in the workspace the draft is a document to open; the panel closes to show it
+  const hash = workspaceHash(state.ctx, d.draft);
+  if (hash && typeof state.actions?.setHash === 'function') {
+    open = node('a', { class: 'swc-Link', href: '#', role: 'button' }, 'Open the draft');
+    open.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      state.actions.setHash(hash);
+      state.actions.closeLibrary?.();
+    });
+  }
+  return h('p', 'draft-line', light(variant, label), d.status === 'missing' ? null : open);
+}
+
+// events, newest first, each as a sentence
+function historyList(events) {
+  const { people } = state.team;
+  return node('ol', { class: 'activity' }, events.map((e) => node('li', null, nameOf(people, e.by) ? avatar(nameOf(people, e.by), e.by === me() && 'you') : null, node('span', null, eventLine(e, people, state.data.themes)))));
+}
+
+// Who cares for a topic: its owner and the people who contribute. Listed people can change it.
+function careRow(t) {
+  const { people, activity } = state.team;
+  const list = peopleOf(people);
+  const owner = ownerOf(people, t.id);
+  if (!list.length) return h('p', 'muted care', 'Nobody is listed yet. Add people in the People step.');
+  if (!canEditTeam()) {
+    const names = contributorsOf(people, t.id).map((id) => nameOf(people, id));
+    return h('p', 'muted care', names.length ? `Contributing: ${names.join(', ')}.` : 'Nobody contributes yet.', state.team.canSave ? ' Add yourself to change who cares for this topic.' : ' Sign in through Experience Workspace to change this.');
+  }
+  const pick = node('select', { 'aria-label': `${t.label}: owner` }, node('option', { value: '' }, 'No owner'), list.map((p) => node('option', { value: p.id, selected: p.id === owner }, p.name)));
+  pick.addEventListener('change', () => {
+    const to = pick.value || null;
+    saveTeam((doc) => setOwner(doc, t.id, to), { type: 'owner', topic: t.id, to });
+  });
+  const suggested = suggestedOwner(people, activity, t.id);
+  const helps = contributorsOf(people, t.id);
+  const boxes = list.filter((p) => p.id !== owner).map((p) => {
+    const box = node('input', { type: 'checkbox', checked: helps.includes(p.id) });
+    box.addEventListener('change', () => saveTeam((doc) => setContributor(doc, t.id, p.id, box.checked), {
+      type: 'contributor', topic: t.id, to: p.id, value: box.checked ? 'on' : 'off',
+    }));
+    return node('label', null, box, p.name);
+  });
+  return h(
+    'div',
+    'care',
+    h('div', 'decide-row', h('span', null, 'Owner'), pick),
+    suggested ? h('p', 'muted', `${nameOf(people, suggested)} did the most on this topic so far.`) : null,
+    boxes.length ? h('div', 'decide-row helps', h('span', null, 'Contributing'), h('div', 'boxes', boxes)) : null,
+  );
 }
 
 function side() {
   const t = state.selected && themeById(state.selected);
   if (!t) {
     const rules = h('dl', 'facts rules');
-    JOBS.forEach((j) => rules.append(h('dt', null, jobChip(j)), h('dd', null, state.data.meta.jobRule?.[j] || '')));
+    JOBS.forEach((j) => rules.append(h('dt', null, jobBadge(j)), h('dd', null, state.data.meta.jobRule?.[j] || '')));
     const notes = h('div', 'notes');
     state.data.notes.forEach((n) => notes.append(h('div', 'note', h('h3', null, n.title), h('p', null, n.text))));
-    return h('aside', 'side', h('h2', null, 'How to read this'), rules, h('h2', null, word('notes')), notes, dataSources());
+    const sources = dataSources();
+    return h('aside', 'side', h('h2', null, 'How to read this'), rules, h('h2', null, word('notes')), notes, sources && disclosure(sources));
   }
+  const { meta } = state.data;
   const choice = choiceOf(t, state.saved);
-  const list = h('ol', 'mini');
-  (t.suggestions || []).forEach((x) => list.append(h('li', null, h('b', null, x.title), h('span', 'muted', shortPage(x)), goalTag(x.goal))));
+  const st = standingOf(state.pages, t, null);
+  const strategy = t.strategy?.text && `${t.strategy.text}${/[.!?]$/.test(t.strategy.text) ? '' : '.'}${t.strategy.source ? ` Source: ${t.strategy.source}.` : ''}`;
   return h(
     'aside',
     'side',
-    h('div', 'side-head', h('h2', null, t.label), jobChip(t.job), btn('icon close', '×', () => select(null), { 'aria-label': 'Close topic' })),
-    h('p', 'muted', state.data.meta.jobRule?.[t.job] || ''),
-    h('div', 'decide-row', h('span', null, 'Decision'), choiceControl(t)),
-    facts(t),
-    h('h3', null, `Suggested changes (${t.suggestions.length})`),
-    list,
-    choice === 'focus'
-      ? btn('secondary', 'See them in the plan', () => {
-        state.view = 'plan';
-        render();
-        document.getElementById(`plan-${t.id}`)?.scrollIntoView();
-      })
-      : h('p', 'muted', 'Put the topic on Focus to add these changes to the plan.'),
+    h(
+      'div',
+      'reader',
+      h('div', 'side-head', h('h2', null, t.label), btn('close', '×', () => select(null), { 'aria-label': 'Close topic' })),
+      h('div', 'state', jobBadge(t.job), ownerLine(t, state.team.people)),
+      h('p', 'reading', topicReading(topicOf(t), t, meta)),
+      h('div', 'decide-row', h('span', null, 'Decision'), choiceControl(t)),
+      careRow(t),
+      topicPath(t, meta, state.pages),
+      waitingList(t, state.pages, state.team, { extra: (w, x) => draftLine(x) }),
+      t.suggestions?.length ? h(
+        'p',
+        'to-plan',
+        choice === 'focus'
+          ? btn('secondary', 'See them in the plan', () => {
+            state.view = 'plan';
+            render();
+            document.getElementById(`plan-${t.id}`)?.scrollIntoView();
+          })
+          : h('span', 'muted', 'Put the topic on Focus to add these changes to the plan.'),
+      ) : null,
+      st?.rows.length ? [
+        h('h3', 'plain', 'The topic’s pages, by visits from Google and ChatGPT'),
+        rankedPages(st),
+      ] : null,
+      disclosure(
+        [`Why ${t.job}`, h('p', null, meta.jobRule?.[t.job] || ''), strategy && h('p', 'muted', strategy)],
+        ['About these numbers', aboutPath(t, state.pages, state.pagesMeta)],
+        st?.rows.length ? ['Why this ranking', h('p', null, RANK_WHY)] : null,
+        ['More figures', facts(t)],
+        historyOfTopic(state.team.activity, t.id).length ? ['What people did on this topic', historyList(historyOfTopic(state.team.activity, t.id).slice(0, 12))] : null,
+      ),
+    ),
   );
 }
 
@@ -442,16 +591,38 @@ function decide() {
 /* ---------- 2 Plan ---------- */
 
 function evidence(items) {
-  const ul = h('ul', 'evidence');
+  const ul = h('ul', 'why');
   items.forEach((e) => ul.append(h('li', null, h('span', `kind kind-${e.kind.toLowerCase().replace(/\s+/g, '-')}`, e.kind), ' ', e.text)));
   return ul;
 }
 
 function changeCard(t, x) {
   const actions = h('div', 'actions');
-  if (canDraft()) actions.append(btn('primary', 'Draft in chat', () => draft(draftPrompt(t, x, state.data.meta))));
+  if (canDraft()) {
+    actions.append(btn('primary', 'Draft in chat', () => {
+      draft(draftPrompt(t, x, state.data.meta));
+      state.team.record({ type: 'asked', topic: t.id, change: x.id }).then(render, () => {});
+    }));
+  }
   actions.append(link('secondary', 'Open page', x.page));
-  return h('article', 'change', h('h4', null, x.title), h('p', 'page', shortPage(x)), h('p', 'what', x.what), patternList(x), evidence(x.evidence || []), actions);
+  // what became of the change, and what its page gets now
+  const { people, activity } = state.team;
+  const task = taskOf(activity, x.id);
+  const by = nameOf(people, task.by);
+  const gets = waitingOf({ suggestions: [x] }, state.pages, null)[0].detail;
+  return h(
+    'article',
+    'change',
+    node('p', { class: 'asks' }, by ? avatar(by, task.by === me() && 'you') : null, node('span', { class: TASK_CLASS[task.status] }, taskLabel(task, people))),
+    h('h4', null, x.title),
+    h('p', 'page', shortPage(x)),
+    h('p', 'muted gets', `The page now: ${gets}.`),
+    h('p', 'what', x.what),
+    patternList(x),
+    evidence(x.evidence || []),
+    draftLine(x),
+    actions,
+  );
 }
 
 // Where the pattern fits a change: what else the page needs, by job
@@ -510,7 +681,7 @@ function plan() {
     const sec = h(
       'section',
       'card plan-topic',
-      h('div', 'card-head', h('div', 'plan-title', h('h3', null, t.label), jobChip(t.job), h('span', 'muted', `${compact(t.potential.prompts)} prompts a month · ${t.standing.share}% of answers`)), choiceControl(t)),
+      h('div', 'card-head', h('div', 'plan-title', h('h3', null, t.label), jobBadge(t.job), h('span', 'muted', `${compact(t.potential.prompts)} prompts a month · ${t.standing.share}% of answers`), ownerLine(t, state.team.people)), choiceControl(t)),
       byGoal(t.suggestions).map((g) => h(
         'div',
         'goal-group',
@@ -526,12 +697,76 @@ function plan() {
   return h('main', 'plan', nav, body);
 }
 
+/* ---------- 3 People ---------- */
+
+// A colleague is added by name and address; the address is hashed here and not kept
+function addForm() {
+  const name = node('input', {
+    type: 'text', placeholder: 'Name', 'aria-label': 'Name', required: true,
+  });
+  const email = node('input', {
+    type: 'email', placeholder: 'Address they sign in with', 'aria-label': 'Address', required: true,
+  });
+  const form = node('form', { class: 'add-person' }, name, email, node('button', { type: 'submit', class: 'secondary' }, 'Add'));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const id = await personId(email.value);
+    if (!id || !name.value.trim()) return;
+    const label = name.value;
+    saveTeam((doc) => addPerson(doc, id, label), { type: 'joined', to: id });
+  });
+  return form;
+}
+
+function peopleView() {
+  const { team } = state;
+  const { themes } = state.data;
+  const list = peopleOf(team.people);
+  const cards = list.map((p) => {
+    const topics = topicsOfPerson(team.people, p.id, themes);
+    const waits = forPerson(team.people, team.activity, p.id, themes, state.saved, choiceOf).length;
+    const history = historyOfPerson(team.activity, p.id);
+    const row = (role) => {
+      const mine = topics.filter((x) => x.role === role);
+      return mine.length ? h('p', null, h('b', null, role === 'owner' ? 'Owns ' : 'Contributes to '), mine.flatMap((x, i) => [i ? ', ' : '', btn('name', x.theme.label, () => { state.view = 'decide'; state.selected = x.theme.id; render(); })])) : null;
+    };
+    return h(
+      'section',
+      'card person',
+      h('div', 'card-head', node('span', { class: 'owner who' }, avatar(p.name, p.id === me() && 'you'), h('h3', null, p.name), p.id === me() ? h('span', 'muted', 'you') : null), h('span', 'muted', `${waits} change${waits === 1 ? '' : 's'} waiting · listed since ${dateLabel(p.joined)}`)),
+      row('owner'),
+      row('contributor'),
+      topics.length ? null : h('p', 'muted', 'No topic yet. Open a topic in Decide to make them its owner or a contributor.'),
+      h('h4', null, 'Involvement'),
+      history.length ? historyList(history.slice(0, 8)) : h('p', 'muted', 'Nothing logged yet.'),
+      history.length > 8 ? h('p', 'muted', `And ${history.length - 8} earlier.`) : null,
+    );
+  });
+  const open = themes.filter((t) => !ownerOf(team.people, t.id));
+  let how = 'Sign in through Experience Workspace to add people or change who cares for a topic.';
+  if (canEditTeam()) how = 'Add a colleague by name and the address they sign in with. The address is kept as a hash, never as text.';
+  else if (team.canSave) how = 'You are signed in but not listed. Use “Add me” at the top right, then you can add others.';
+  return h(
+    'main',
+    'people',
+    h(
+      'div',
+      'people-body',
+      h('div', 'plan-head', h('div', null, h('h2', null, `${list.length} ${list.length === 1 ? 'person' : 'people'}, ${themes.length - open.length} of ${themes.length} topics with an owner`), h('p', 'muted', how)), canEditTeam() ? addForm() : null),
+      open.length ? h('p', 'muted', `Without an owner: ${open.map((t) => t.label).join(' · ')}.`) : null,
+      h('div', 'people-grid', cards),
+      list.length ? null : h('div', 'card', h('p', null, 'Nobody is listed yet.')),
+    ),
+  );
+}
+
 /* ---------- boot ---------- */
 
 function render() {
   if (!state.data) return;
   const keep = [...app.querySelectorAll('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollTop]);
-  app.replaceChildren(header(), state.view === 'plan' ? plan() : decide());
+  const views = { plan, people: peopleView };
+  app.replaceChildren(header(), (views[state.view] || decide)());
   const areas = app.querySelectorAll('main > *');
   areas.forEach((el, i) => { el.dataset.scroll = `${state.view}-${i}`; });
   keep.forEach(([k, top]) => {
@@ -540,15 +775,48 @@ function render() {
   });
 }
 
+// The page index and the drafts add to what is said about a topic; the panel works without them
+async function loadPages(get) {
+  const index = await get('pages.json');
+  if (!index) return;
+  const files = await Promise.all(Object.values(index.files || {}).map((f) => get(f)));
+  state.pages = Object.assign({}, ...files.map((f) => f?.pages || {}));
+  state.pagesMeta = index.meta;
+  state.demo = Object.fromEntries(Object.entries(index.demo || {})
+    .map(([path, key]) => [key, path]));
+}
+
+// Each draft with its status, from the fingerprints of the page and the draft as they are now
+async function loadDrafts(get) {
+  const doc = await get('drafts.json');
+  const print = (path) => fetch(plainUrl(path), { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : null)).then((text) => (text == null ? null : fingerprint(text)))
+    .catch(() => null);
+  await Promise.all(Object.entries(doc?.drafts || {}).map(async ([page, entry]) => {
+    if (!entry?.draft || !entry?.source) return;
+    const [now, draftNow] = await Promise.all([print(entry.source), print(entry.draft)]);
+    const d = { page, ...entry, status: draftStatus(entry, { page: now, draft: draftNow }) };
+    (entry.changes || []).forEach((id) => { state.drafts[id] = d; });
+  }));
+}
+
 async function load() {
-  const [data, saved] = await Promise.all([
+  const get = (f) => fetch(`${BASE}/${f}`, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [data, saved, team] = await Promise.all([
     fetch(DATA, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${DATA} returned ${r.status}`)))),
-    fetch(`/${CHOICES_PATH}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    get('focus.json'),
+    loadTeam({ token: state.token, target: state.target, base: BASE }),
+    loadPages(get),
+    loadDrafts(get),
   ]);
   state.data = data;
   state.saved = saved;
+  state.team = team;
   if (state.selected && !themeById(state.selected)) state.selected = null;
   render();
+  // a link from the rail names the topic: in the plan, start at it
+  if (state.view === 'plan' && state.selected) document.getElementById(`plan-${state.selected}`)?.scrollIntoView();
 }
 
 async function boot() {
@@ -563,6 +831,7 @@ async function boot() {
   clearTimeout(timer);
   state.actions = sdk.actions;
   state.token = sdk.token;
+  state.ctx = sdk.context || sdk.project || {};
   state.target = sourceTarget(sdk.context, window.location.hostname);
   await load();
 }

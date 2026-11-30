@@ -115,7 +115,7 @@ for scripts.
 
 | From | To |
 | --- | --- |
-| `ew-panel/index.html`, `panel.js`, `model.js`, `brand-visibility.css` | `tools/brand-visibility/` |
+| `ew-panel/` (all of it, with `rail/`) | `tools/brand-visibility/` |
 
 1. Add `/brand-visibility/*` to the site's `.hlxignore`, so no data file is served from code.
 2. Upload `brand-visibility.json` to the content store at `/brand-visibility/brand-visibility.json`
@@ -143,3 +143,6 @@ for scripts.
 - The page carries `noindex`. The data and the choices hold the firm's numbers and decisions:
   they stay in the content store, previewed only, like the cohort files.
 - Model tests: `test/brand-visibility-panel.test.mjs` in this repo.
+- The third step (People), the side panel for one page and the drafts are in
+  `references/advisor.md`. The plan needs `advisor.js`, `advisor.css`, `people.js` and
+  `store.js` beside it.

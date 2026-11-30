@@ -35,7 +35,7 @@ one topic), `scripts/` (run with Node, no packages) and examples to copy.
 | --- | --- | --- | --- |
 | `aem-optel` | – | the CLI of `optel-client.js` | – |
 | `site-merge` | `merge-rules.js` | `pull.js` → `site-cohorts.js` → `merge.js` → `sankey.js`; `as-redirected.js` | – |
-| `brand-visibility` | `theme-rules.js`, `reads.example.json`, `plan.example.json` | `visits-by-theme.js`, `three-reads.js`, `panel-data.js` | `ew-panel/` → `tools/brand-visibility/` |
+| `brand-visibility` | `theme-rules.js`, `reads.example.json`, `plan.example.json` | `visits-by-theme.js`, `three-reads.js`, `panel-data.js`, `page-sources.js`, `pages-data.js`, `drafts-data.js` | `ew-panel/` → `tools/brand-visibility/`, `site/*.js` → `scripts/` |
 | `homepage-cohorts` | `engine/cohort-rules.js` (also goes to the site) | `size.js`, `sankey.js`, `review.js`, `verify.js`, `notes.js`, `pictures.js`, `agent-check.js` | `engine/*.js` → `scripts/`, `engine/cohort-panel.css` → `styles/`, `engine/ew-panel/` → `tools/cohorts/` |
 | `homepage-cohorts-video`, `brand-visibility-video` | `templates/*.storyboard.json`, `templates/captures.example.json` | `capture.js`, `tts.js`, `render.js` (in `homepage-cohorts-video`) | – |
 | `demo-guide` | `templates/guide.html`, `templates/captures.example.json` | `build.js` | – |
@@ -89,8 +89,9 @@ version in the commit.
 | `scripts/cohorts.js`, `scripts/cohort-rules.js` | `homepage-cohorts/engine/` | Decides the homepage per visitor; the same rules `size.js` and `review.js` measure |
 | `scripts/cohort-panel.js`, `cohort-insights.js`, `cohort-preview.js`, `styles/cohort-panel.css` | `homepage-cohorts/engine/` | The `?demo` presenter controls and the preview in the editor |
 | `tools/cohorts/` | `homepage-cohorts/engine/ew-panel/` | The Cohorts panel and the gallery in Experience Workspace |
-| `tools/brand-visibility/` | `brand-visibility/ew-panel/` | The Brand visibility panel in Experience Workspace |
-| `.hlxignore` | – | Must list `/cohorts/*` and `/brand-visibility/*`, so no data file is served from code |
+| `tools/brand-visibility/` | `brand-visibility/ew-panel/` | The Brand visibility plan (Decide, Plan, People) and, in `rail/`, the Advisor side panel |
+| `scripts/bv-rail.js`, `scripts/bv-draft.js` | `brand-visibility/site/` | The Advisor beside a previewed page (`?rail`) and the draft shown in the page |
+| `.hlxignore` | – | Must list `/cohorts/*`, `/brand-visibility/*` and `/drafts/*`, so no data file is served from code |
 
 ### Data (the site's content store, previewed only)
 
@@ -101,6 +102,10 @@ version in the commit.
 | `/cohorts/insights.json` | `notes.js`, uploaded | Insights mode of the demo panel | When a note changes |
 | `/brand-visibility/brand-visibility.json` | `panel-data.js`, uploaded | Brand visibility panel | Each run |
 | `/brand-visibility/focus.json` | The Brand visibility panel, from the team's choices | Brand visibility panel | Never by hand: the panel writes it. A new run keeps it |
+| `/brand-visibility/pages.json`, `pages-<site>.json` | `pages-data.js`, uploaded | The Advisor, the plan | Each run |
+| `/brand-visibility/drafts.json` | `drafts-data.js`, uploaded | The Advisor, the plan | When a draft is prepared again |
+| `/drafts/brand-visibility/<page path>` | Written for the run, then edited by people | The Advisor | Never over a draft a person edited |
+| `/brand-visibility/people.json`, `activity.json` | The plan and the Advisor, from what people do | The plan, the Advisor | Never by hand after seeding |
 
 Upload and preview, never publish: `PUT …/source/<path>`, then `POST …/preview/<path>` on a
 Source Bus site (`references/install.md` of `homepage-cohorts`, `references/panel.md` of

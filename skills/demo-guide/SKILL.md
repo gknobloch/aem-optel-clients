@@ -79,6 +79,16 @@ forcing parameter for the cheat sheet.
 Six to eight stops, about twenty minutes in total, each with a time. More than that and nobody
 finishes; a stop that needs more than five steps is two stops.
 
+A demo that carries more than one idea (what a visitor sees, and the tooling a team uses behind
+it) is a guide **in parts**: two or three, each able to stand alone, up to about thirty minutes.
+Then page 2 is the idea that ties them together, drawn once (the `.path` row of the template),
+with one line per part and its stops; every stop carries its part above its label (`.part`);
+and the cheat sheet gets a page of its own. Make the last part how a team would run it: who
+owns what, how often they meet, and which screen each meeting uses. Say on the page that this
+rhythm is a proposal to adjust, and check it with the user before the guide goes out. Screens
+that need a sign-in are shown read-only where the site allows it, with the signed-in half in
+the driver list.
+
 Order them the way a presenter would:
 
 1. **The one control that explains the rest** (on a cohort site: the `?demo` visitor switcher and

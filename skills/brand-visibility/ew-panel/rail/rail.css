@@ -1,0 +1,206 @@
+/* stylelint-disable no-descending-specificity -- rules are grouped by part of the rail */
+
+/*
+ * Brand visibility rail: one scroll for two readers, the person who owns the page content and
+ * the person who owns the topic. Spectrum 2 web components (swc-*) with their tokens; the
+ * design is stardust/prototypes/bv-rail-proposed.html.
+ */
+
+.rail {
+  --ink: var(--swc-neutral-content-color-default, #292929);
+  --ink-2: var(--swc-neutral-subdued-content-color-default, #505050);
+  --line: var(--swc-gray-200, #e1e1e1);
+  --layer: var(--swc-background-layer-1-color, #f8f8f8);
+  --bg: var(--swc-background-base-color, #fff);
+  --accent: var(--swc-accent-content-color-default, #274dea);
+  --focus: var(--swc-focus-indicator-color, #4b75ff);
+
+  font-family: adobe-clean, "Adobe Clean", var(--swc-sans-font-family-stack, "Source Sans Pro", system-ui, sans-serif);
+  accent-color: var(--accent);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 460px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  height: 100%;
+  margin-inline: auto;
+  border-inline: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.rail,
+.rail * { box-sizing: border-box; }
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #f8f8f8;
+}
+
+.rail ::selection {
+  background: var(--swc-accent-subtle-background-color-default, #e5f0fe);
+  color: var(--ink);
+}
+
+.rail :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.rail-head {
+  flex: none;
+  padding: 12px 20px 4px;
+}
+
+.rail-head .row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rail-head h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.rail .muted {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.rail .stands {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.rail-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 24px;
+  overflow-y: auto;
+  scrollbar-color: var(--swc-gray-400, #c6c6c6) transparent;
+  scrollbar-width: thin;
+}
+
+.reader + swc-divider { margin-top: 28px; }
+
+.rail table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail th,
+.rail td {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.rail thead th {
+  padding-top: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.rail tbody th { font-weight: 400; }
+
+.rail .num {
+  width: 5.5em;
+  text-align: right;
+}
+
+.rail .wide { width: 8.5em; }
+
+.rail .note { margin-top: 8px; }
+
+.rail .here { font-weight: 700; }
+
+.rail a { font-size: inherit; }
+
+.rail-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 20px 6px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.rail-foot swc-button { width: 100%; }
+
+.rail-foot a { padding: 6px 8px; }
+
+/* the status line takes no room until it has something to say */
+
+.rail-foot .copied {
+  margin: 0;
+  text-align: center;
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rail-foot .copied:empty {
+  height: 0;
+  margin-bottom: -4px;
+  opacity: 0;
+}
+
+@media (width < 480px) {
+  .rail { border-inline: 0; }
+
+  /* on a phone the sheet is short: the footer gives its room to the content */
+  .rail-foot { padding: 8px 16px 2px; }
+  .rail-foot a { padding: 4px 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copied { transition: none; }
+}
+
+/* states without data, and the prompt when the clipboard is not allowed */
+
+.status-line {
+  margin: 0;
+  padding: 24px 20px;
+}
+
+.rail-foot .prompt-text {
+  width: 100%;
+  min-height: 120px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.rail-foot .foot-row swc-button { width: auto; }
+
+/* Spectrum tabs: the list stays under the header, the selected panel scrolls */
+
+.rail-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rail-main swc-tabs {
+  flex: 1;
+  min-height: 0;
+  padding-inline: 20px;
+}
+
+.rail-main swc-tab-panel {
+  margin-inline: -20px;
+  border-top: 1px solid var(--line);
+}

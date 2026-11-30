@@ -44,7 +44,7 @@
   --t-l: var(--swc-font-size-200, 16px);
 
   /* the three jobs: categorical slots 1-3 of the validated dataviz palette, stepped per scheme */
-  --claim: light-dark(#257de0, #338ced);
+  --claim: light-dark(#7e5be8, #9a80f5);
   --defend: light-dark(#f47230, #e76624);
   --win: light-dark(#00b894, #00a888);
   --canvas: var(--swc-background-layer-1-color, light-dark(#f8f8f8, #1b1b1b));
@@ -124,15 +124,15 @@ button {
   background: var(--bg);
 }
 
-.title {
+.top-title {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.title .intro {
+.top-title .intro {
   margin: 0;
-  font-weight: 700;
+  font-weight: 400;
 }
 
 .tabs {
@@ -169,7 +169,7 @@ button {
   content: '';
 }
 
-.tab .step {
+.tab .tab-num {
   display: inline-grid;
   place-items: center;
   width: 20px;
@@ -179,7 +179,7 @@ button {
   font-size: var(--t-s);
 }
 
-.tab.on .step {
+.tab.on .tab-num {
   background: var(--selected);
   color: var(--selected-ink);
 }
@@ -225,7 +225,7 @@ button {
   white-space: nowrap;
 }
 
-.job .dot {
+.job .job-dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
@@ -330,7 +330,7 @@ button {
   overflow-y: auto;
 }
 
-.legend {
+.map-legend {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s3);
@@ -693,14 +693,14 @@ button {
 }
 .change .what { margin: var(--s2) 0; }
 
-.evidence {
+.why {
   flex: 1;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: var(--t-s);
 }
-.evidence li { margin-bottom: var(--s1); }
+.why li { margin-bottom: var(--s1); }
 
 .kind {
   padding: 1px 6px;
@@ -904,3 +904,144 @@ button {
 .status-missing { color: var(--err-ink); }
 .status-missing .status-icon { background: var(--danger); }
 .status-missing .status-icon::before { content: '×'; }
+
+/* ---------- the Advisor's parts (advisor.css) in this panel ---------- */
+
+.top h1 {
+  margin: 0;
+  font-size: var(--t-l);
+  font-weight: 700;
+}
+
+
+.viewer {
+  flex: none;
+  font-size: var(--t-s);
+}
+
+/* a topic in the side pane: the same reading, path and lists as the rail */
+.side .reader { padding-top: 0; }
+.side .reader h2 { font-size: 20px; }
+
+
+.side .decide-row {
+  margin: var(--s4) 0 0;
+  font-size: var(--t-m);
+}
+
+.side .to-plan { margin-top: var(--s4); }
+.side .ranked { margin-top: var(--s2); }
+.side .more .facts { margin-top: var(--s1); }
+.side .sources { margin-top: var(--s2); }
+
+/* swc-badge for the job of a topic, in table rows and heads */
+.topics swc-badge,
+.plan-title swc-badge,
+.nav-item swc-badge { flex: none; }
+
+/* a change in the plan: who asked, what its page gets, and its draft */
+.change .asks {
+  align-items: flex-start;
+  margin: 0 0 var(--s2);
+  font-size: var(--t-s);
+}
+
+.change .gets { margin-top: 2px; }
+
+.draft-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s3);
+  align-items: center;
+  margin-top: var(--s1);
+  font-size: var(--t-s);
+}
+
+.change .draft-line {
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+
+.plan-title .owner { margin-left: var(--s2); }
+
+.advisor .side a,
+.advisor .change a:not(.secondary) { font-size: inherit; }
+.change .asks > span { min-width: 0; }
+
+@media (width <= 900px) {
+  .top .viewer { display: none; }
+}
+
+/* ---------- people: who cares for a topic, and what each person did ---------- */
+
+.side .care .decide-row { margin-top: var(--s3); }
+.side p.care { margin-top: var(--s3); }
+
+.care select,
+.add-person input {
+  min-height: var(--h-m);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-m);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.care .helps { align-items: flex-start; }
+
+.care .boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  font-weight: 400;
+}
+
+.care .boxes label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.people {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.people-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  max-width: 1200px;
+  padding: var(--s4);
+}
+
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--s4);
+  align-items: start;
+}
+
+.person .who { color: var(--ink); }
+.person h4 { margin: var(--s4) 0 var(--s1); }
+.person p + p { margin-top: var(--s1); }
+.person .activity { font-size: var(--t-s); }
+
+.add-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+@media (width <= 700px) {
+  .top {
+    flex-wrap: wrap;
+    gap: 0 var(--s3);
+    padding-top: var(--s2);
+  }
+
+  .tab .count { display: none; }
+}

@@ -10,6 +10,32 @@ change report shapes or classification results; read **Changed** before upgradin
 
 ## [Unreleased]
 
+### Brand visibility: the Advisor beside the page, and the people who run the plan
+- `skills/brand-visibility/ew-panel/rail/` is the Brand Visibility Advisor, a side panel in
+  Experience Workspace for the page that is open (also beside a previewed page with `?rail`,
+  through `site/bv-rail.js`). **This page**: the topic along the path asked, named, found,
+  engaged, the page's rank among the topic's pages, the change suggested and its draft.
+  **For you**: what waits on the signed-in person. **Task**: the state of this page's change.
+- Drafts: a copy of a page with the change applied, at `/drafts/brand-visibility/<path>`.
+  `scripts/drafts-data.js` keeps fingerprints, so the Advisor says whether a draft is ready,
+  edited by a person, out of date or missing, and which parts differ. In the editor it opens as
+  a document; beside a page `site/bv-draft.js` shows it in the page's place, changes marked.
+- People: the plan has a third step. Topics get an owner and contributors
+  (`/brand-visibility/people.json`), and choices, requests, approvals and skips are logged
+  (`activity.json`). People are stored by name and a hash of their sign-in address. A topic
+  without an owner is offered to the person most involved in it.
+- The plan's topic pane and change cards now use the same parts as the Advisor (`advisor.js`,
+  `advisor.css`, Spectrum 2 web components): the path, the waiting list with draft and task
+  state, the pages ranked. `store.js` saves the files people change; `people.js` is the logic.
+- `scripts/page-sources.js` (visits per landing page from Google, ChatGPT and the rest, with
+  engagement) and `scripts/pages-data.js` (the per-page index) feed both.
+- `references/advisor.md` has the data, the people files and the install.
+
+### Demo guide: a guide in parts
+- `templates/guide.html` has a `.part` line above a stop and a `.path` row of steps, for a guide
+  that covers more than one idea. `SKILL.md` says when to split a guide into parts and what the
+  last part should be: how a team would run it.
+
 ### Docs: what every file is
 - `docs/files.md`: the files of this repository, of a customer workspace and of the site
   (code and content store), with what writes and reads each one, why it lives where it does, and

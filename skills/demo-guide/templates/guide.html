@@ -45,6 +45,19 @@ h3 { font-size: 13.5pt; line-height: 1.2; }
 p { margin: 0; }
 a { color: inherit; }
 .foot { position: absolute; left: 0.65in; right: 0.65in; bottom: 0.32in; display: flex; justify-content: space-between; font-size: 7.8pt; color: var(--muted); letter-spacing: 0.02em; }
+/* optional, for a guide in parts: the part a stop belongs to, above its label
+   <p class="part"><b>Part 2</b> · {{Name of the part}}</p> */
+.part { font: 800 7.6pt/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+.part b { color: var(--accent); }
+/* optional: three to five steps in a row, the last one highlighted
+   <div class="path"><div><p class="n">1</p><h3>{{Step}}</h3><p>{{One sentence.}}</p></div>…</div> */
+.path { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 0.24in; border-top: 1px solid var(--ink); }
+.path div { padding: 10px 12px 12px; border-right: 1px solid var(--hair); }
+.path div:first-child { padding-left: 0; }
+.path div:last-child { border-right: 0; background: var(--accent-mist); }
+.path h3 { font-size: 15pt; }
+.path .n { font: 800 7.4pt/1 var(--sans); letter-spacing: 0.1em; color: var(--accent); margin-bottom: 6px; }
+.path p { font-size: 9pt; line-height: 1.38; color: var(--muted); margin-top: 4px; }
 /* the label of a stop: number, name, minutes */
 .stop { display: inline-flex; align-items: center; gap: 8px; font: 800 7.6pt/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin-bottom: 9px; }
 .stop b { background: var(--accent); color: #fff; padding: 4px 7px; letter-spacing: 0.08em; }

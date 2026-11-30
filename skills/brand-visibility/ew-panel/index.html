@@ -3,17 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Brand visibility</title>
+<title>Brand Visibility Advisor: the plan</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
 <!-- Spectrum 2 design tokens (--swc-*), pinned, as the Cohorts panel -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@adobe/spectrum-wc@2.0.0-beta.7/dist/tokens.css">
 <!-- Adobe Clean, the Spectrum typeface (the kit the Cohorts tools use); falls back to the system font -->
 <link rel="stylesheet" href="https://use.typekit.net/evk7lzt.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@adobe/spectrum-wc@2.0.0-beta.7/dist/global-link.css">
 <link rel="stylesheet" href="./brand-visibility.css">
+<link rel="stylesheet" href="./advisor.css">
+<!-- Spectrum 2 web components (swc-*) for the parts shared with the rail (advisor.js) -->
+<script type="module">
+const base = 'https://cdn.jsdelivr.net/npm/@adobe/spectrum-wc@2.0.0-beta.7/components';
+['badge/swc-badge', 'status-light/swc-status-light', 'avatar/swc-avatar', 'accordion/swc-accordion',
+  'accordion/swc-accordion-item'].forEach((c) => import(`${base}/${c}.js/+esm`));
+</script>
 <script type="module" src="./panel.js"></script>
 </head>
 <body>
-<div id="app"><p class="status-line">Loading…</p></div>
+<div id="app" class="advisor"><p class="status-line">Loading…</p></div>
 </body>
 </html>

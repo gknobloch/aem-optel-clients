@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="swc-theme swc-theme--light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brand Visibility Advisor</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<!-- Spectrum 2 web components (swc-*), pinned, loaded without a build -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@adobe/spectrum-wc@2.0.0-beta.7/dist/swc.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@adobe/spectrum-wc@2.0.0-beta.7/dist/global-link.css">
+<link rel="stylesheet" href="https://use.typekit.net/evk7lzt.css">
+<link rel="stylesheet" href="./rail.css">
+<link rel="stylesheet" href="../advisor.css">
+<script type="module">
+const base = 'https://cdn.jsdelivr.net/npm/@adobe/spectrum-wc@2.0.0-beta.7/components';
+['badge/swc-badge', 'status-light/swc-status-light', 'meter/swc-meter', 'button/swc-button',
+  'divider/swc-divider', 'tabs/swc-tabs', 'tabs/swc-tab', 'tabs/swc-tab-panel', 'avatar/swc-avatar',
+  'action-button/swc-action-button', 'button-group/swc-button-group', 'accordion/swc-accordion', 'accordion/swc-accordion-item']
+  .forEach((c) => import(`${base}/${c}.js/+esm`));
+</script>
+<script type="module" src="./rail.js"></script>
+</head>
+<body>
+<div id="app" class="rail advisor"><p class="status-line">Loading…</p></div>
+</body>
+</html>

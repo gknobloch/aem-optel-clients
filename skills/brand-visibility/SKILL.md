@@ -133,6 +133,15 @@ node scripts/panel-data.js --visits out/visits-by-theme.json --reads reads.json 
 `references/panel.md` has the data, the rules for writing suggestions and the install. The data
 file and the team's choices stay in the site's content store, previewed and never published.
 
+## The plan beside the page, and who runs it
+
+`ew-panel/rail/` is the Brand Visibility Advisor: a side panel for the page that is open, with
+the page's topic, its rank among the topic's pages, the change asked of it and a draft to
+review. The plan gains a third step, **People**: each topic gets an owner and contributors, and
+what they decide, ask for and approve is logged. `scripts/page-sources.js` and `pages-data.js`
+build the page index, `drafts-data.js` the index of drafts. `references/advisor.md` has the
+data, the people files and the install.
+
 ## Present it
 
 `three-reads.html?show=arrive|ask|want|plan` reveals one read at a time, with marks

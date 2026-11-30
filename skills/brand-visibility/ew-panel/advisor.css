@@ -1,0 +1,516 @@
+/* stylelint-disable no-descending-specificity -- rules are grouped by part */
+
+/*
+ * Brand Visibility Advisor: the parts the rail (rail/) and the full-screen plan (panel.js) share,
+ * built by advisor.js. The topic as a path with icons and bars, pages ranked, the change to
+ * make, the draft of a page, and the people and what they did. Colours come from the page that
+ * uses them (--ink, --ink-2, --line, --layer, --bg, --accent) on an element with class "advisor".
+ */
+
+/* one scroll, two readers: more room above a section than inside it */
+
+.reader { padding-top: 24px; }
+
+.reader h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.for {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+}
+
+.reading {
+  margin: 12px 0 0;
+  font-size: 16px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+
+.reader h3 {
+  margin: 24px 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.reader p { margin: 0; }
+
+.reader p + p { margin-top: 6px; }
+
+/* the change to make: the one tinted block of the rail */
+
+.todo {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--swc-corner-radius-medium-default, 8px);
+  background: var(--swc-accent-subtle-background-color-default, #e5f0fe);
+}
+
+.todo h3 { margin: 6px 0 4px; }
+
+/* the draft of the page: a document of its own, so a bordered block, not a tinted one */
+
+.draft {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--swc-corner-radius-medium-default, 8px);
+}
+
+.draft .state {
+  justify-content: space-between;
+  margin-top: 0;
+}
+
+.draft h3 { margin: 0; }
+
+.draft .showing { font-weight: 700; }
+
+.draft .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 10px;
+}
+
+.todo swc-accordion {
+  --swc-accordion-item-header-font-size: 14px;
+  --swc-accordion-item-edge-to-content-area: 0;
+  --swc-accordion-item-content-padding-inline: 0;
+
+  margin-top: 8px;
+}
+
+.leaders + .note { margin-top: 14px; }
+
+.leaders {
+  display: grid;
+  gap: 10px;
+}
+
+.leaders swc-meter { --swc-linear-progress-fill-color: var(--swc-gray-500, #8f8f8f); }
+
+.leaders swc-meter.own { --swc-linear-progress-fill-color: var(--swc-accent-visual-color, #4b75ff); }
+
+.waiting {
+  margin: -8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.waiting li {
+  display: flex;
+  gap: 10px;
+  padding: 0 0 8px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.waiting .title { display: block; }
+
+.topic-actions { margin-top: 16px; }
+
+.todo + .todo { margin-top: 12px; }
+
+.todo swc-button { margin-top: 10px; }
+
+.waiting .detail { display: block; }
+
+.reader + .reader { margin-top: 28px; }
+
+.evidence {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.evidence li + li { margin-top: 6px; }
+
+.evidence b { font-weight: 700; }
+
+/* section heads with their icon */
+
+.advisor .icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.reader-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.reader-head .icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--layer);
+  color: var(--ink);
+}
+
+.reader-head .for { margin-top: 0; }
+
+/* the path a question takes: asked, named, found, engaged */
+
+.path {
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding-bottom: 20px;
+}
+
+.step:last-child { padding-bottom: 0; }
+
+.step > .icon {
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.step:not(:last-child)::before {
+  position: absolute;
+  top: 36px;
+  bottom: 0;
+  left: 17.5px;
+  width: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.step-body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.reader .step h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.step-value {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.step-what {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.step .bars,
+.step .split { margin-top: 10px; }
+
+.step .muted { margin-top: 8px; }
+
+/* bars: a name, a track, a value */
+
+.bars {
+  display: grid;
+  gap: 6px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) 3.6em;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-track {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--swc-gray-100, #e9e9e9);
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--swc-gray-500, #8f8f8f);
+}
+
+.bar-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bar-row.own { font-weight: 700; }
+
+.bar-row.own .bar-fill,
+.ranked-row.here .bar-fill { background: var(--swc-accent-visual-color, #4b75ff); }
+
+/* where the visits come from: one bar split three ways */
+
+.advisor .seg-google { --seg: var(--swc-accent-visual-color, #4b75ff); }
+
+.advisor .seg-chatgpt { --seg: var(--swc-seafoam-900, #0c8f7f); }
+
+.advisor .seg-other { --seg: var(--swc-gray-400, #b1b1b1); }
+
+.bar-row[class*="seg-"] .bar-fill,
+.seg,
+.dot { background: var(--seg); }
+
+.split {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+}
+
+.seg {
+  min-width: 3px;
+  border-radius: 3px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+
+/* the changes waiting, each with the edit icon */
+
+.reader h3.plain { margin-top: 28px; }
+
+.waiting .icon { color: var(--ink-2); }
+
+.waiting li.here .icon { color: var(--accent); }
+
+.waiting li.here .title { font-weight: 700; }
+
+/* the page among the topic's pages */
+
+.ranked {
+  display: grid;
+  gap: 2px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ranked-row {
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.ranked-row.here {
+  background: var(--swc-accent-subtle-background-color-default, #e5f0fe);
+  font-weight: 700;
+}
+
+.ranked-row .rank {
+  width: 1.6em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ranked-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ranked-line {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.ranked-name { overflow-wrap: anywhere; }
+
+.ranked-row .detail {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* what a page needs when nothing is suggested, by goal */
+
+.checklist { margin-top: 16px; }
+
+.checklist ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist li { padding: 5px 0; }
+
+.checklist .detail {
+  display: block;
+  font-size: 12px;
+}
+
+.cited { margin-top: 20px; }
+
+/* notes and method, folded */
+
+.advisor .more {
+  --swc-accordion-item-header-font-size: 13px;
+  --swc-accordion-item-edge-to-content-area: 0;
+  --swc-accordion-item-content-padding-inline: 0;
+
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.advisor .more p + p { margin-top: 6px; }
+
+/* people and what became of a change */
+
+.viewer,
+.owner,
+.asks {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.owner {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+
+.reader .asks { margin: 0 0 8px; }
+
+.todo .asks { font-size: 13px; }
+
+.advisor .task-waiting {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.advisor .task-approved { color: var(--swc-positive-content-color-default, #05834e); }
+
+.advisor .task-open { color: var(--ink-2); }
+
+.waiting .detail,
+.tasks .detail {
+  display: block;
+  font-size: 12px;
+}
+
+.tasks,
+.checks,
+.activity {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks li {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tasks .title {
+  display: block;
+  font-weight: 700;
+}
+
+.checks,
+.activity { margin-top: 0; }
+
+.checks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: center;
+}
+
+.activity li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 0;
+}
+
+.activity .icon {
+  width: 24px;
+  color: var(--ink-2);
+}
+
+.idea { margin-top: 16px; }
+
+.foot-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.advisor swc-avatar:not([slot]) {
+  --swc-avatar-size: 24px;
+
+  flex: none;
+}
+
+.advisor .owner swc-avatar:not([slot]),
+.advisor .asks swc-avatar:not([slot]) { --swc-avatar-size: 20px; }
+
+/* the Spectrum status light sets its own alignment in a row: centre it with its neighbours */
+
+.state > *,
+.checks swc-status-light { align-self: center; }
+
+.advisor .owner { line-height: 16px; }
