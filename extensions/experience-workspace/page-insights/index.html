@@ -261,11 +261,38 @@ input { font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border
 <div id="app"><p class="stamp">Connecting to Experience Workspace…</p></div>
 <script type="module">
 import { loadWeek, analyze, hourList, normalizePath, fmtNum, langName, fmtMs, aiPlatformLabel, configure, emptyPageNote, partialPacer } from '../shared/analyze.js';
-import { siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain } from '../shared/site.js';
+import {
+  siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain, brandVisibilityOn,
+} from '../shared/site.js';
+import { resolveData, showDataSwitch, latest } from '../shared/data-source.js';
 
 const params = new URLSearchParams(location.search);
 /* site settings (../shared/site.js): resolved at boot, once the handshake names the project */
 let S = siteSettings(params);
+
+/* Optel or synthetic (../shared/data-source.js): the URL's ?fake=, this browser's switch, the
+   site's fake-data sheet in DA, else Optel when a domain key is known. Settled before each load. */
+async function settleData() {
+  const r = await resolveData({
+    S: siteSettings(params, S.project), sdk: state.sdk, token: state.token, params, path: state.path || '/',
+  });
+  S = r.S; state.domainKey = S.domainKey; state.result = null;
+  showDataSwitch({
+    decision: r.decision, sheet: r.sheet, sdk: state.sdk, token: state.token, project: S.project,
+    onChange: () => reload(),
+  });
+}
+/* Settle the data source, then load. A newer reload supersedes a load still running (run
+   drops its results), and a failure to settle shows as an error instead of "Loading" forever. */
+function reload() {
+  state.error = '';
+  return settleData().then(run).catch((e) => {
+    nextLoad(); state.loading = false; state.result = null;
+    state.error = `Could not settle the data source: ${e.message}`;
+    console.warn('[page-insights] data source', e);
+    render();
+  });
+}
 const EXPLORER = 'https://tools.aem.live/tools/optel/oversight/explorer.html';
 /* AI surface: chatbot fetches from Adobe Brand Visibility. Off unless the row URL says
    ?ai=on; the live read needs ?site-id= and the workspace token, `?ai-snapshot=<url>`
@@ -275,7 +302,7 @@ const EXPLORER = 'https://tools.aem.live/tools/optel/oversight/explorer.html';
    factor. The snapshot's assumption block overrides these defaults. */
 const AI_SHOWN_BY_AGENT = { 'ChatGPT-User': 0.5, 'Claude-User': 0.75, 'Google-ai-mode': 1 };
 const AI_SHOWN_DEFAULT = 0.5;
-const loadAiSnapshot = () => (S.ai && params.get('ai-snapshot')
+const loadAiSnapshot = () => (brandVisibilityOn(S) && params.get('ai-snapshot')
   ? fetch(params.get('ai-snapshot'), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null) /* revalidate: the snapshot changes without the page changing */
   : Promise.resolve(null));
 
@@ -720,7 +747,7 @@ function intentChapter(r) {
     aiBox.append(list);
     aiBox.append(h('p', 'cap', `${n(ref.pageviews28d)} click-throughs from AI answers over 28 days${ref.pageviews != null ? `, ${n(ref.pageviews)} in the last 7 days` : ''}, counted exactly from the CDN logs. Optel's sample saw ${n(ai.views)} this week.`));
   } else {
-    aiBox.append(h('p', 'cap', ai.views ? `Optel's sample saw ${n(ai.views)} views from ${ai.sources.map((x) => x.key).join(', ')}.${S.ai ? ' Brand Visibility has no referral count for this page yet.' : ''}` : 'No click-throughs from AI answers reached this page this week.'));
+    aiBox.append(h('p', 'cap', ai.views ? `Optel's sample saw ${n(ai.views)} views from ${ai.sources.map((x) => x.key).join(', ')}.${brandVisibilityOn(S) ? ' Brand Visibility has no referral count for this page yet.' : ''}` : 'No click-throughs from AI answers reached this page this week.'));
   }
 
   const top = I.rungs.slice().sort((x, y) => y.views - x.views)[0];
@@ -878,12 +905,13 @@ function standaloneLink() {
   u.search = ''; u.hash = '';
   u.searchParams.set('path', state.path || '/');
   u.searchParams.set('domain', S.domain);
+  if (S.fake) { u.searchParams.set('fake', typeof S.fake === 'string' ? S.fake : 'on'); if (S.scenario) u.searchParams.set('scenario', S.scenario); }
   return u.toString();
 }
 
 /* Plain-text digest: what a colleague needs without opening the panel. */
 function summaryText(r) {
-  const lines = [`Page insights · ${S.domain}${state.path}`, `Last 7 days, read ${new Date(state.loadedAt || Date.now()).toISOString().slice(0, 10)}`, ''];
+  const lines = [`Page insights · ${S.domain}${state.path}`, ...(S.fake ? ['SYNTHETIC DATA from optel-fake.js: not real traffic'] : []), `Last 7 days, read ${new Date(state.loadedAt || Date.now()).toISOString().slice(0, 10)}`, ''];
   const d = r.devices;
   lines.push(`${n(r.engagement.views)} page views · ${pc(d.mobileShare)} mobile · ${n(r.engagement.visits)} entered on this page`);
   if (r.aiSurface) lines.push(`Featured about ${n(r.aiSurface.est)} times on AI surfaces (${n(r.aiSurface.hits)} chatbot fetches by ${listWords(r.aiSurface.agents)})`);
@@ -903,7 +931,7 @@ async function copyText(text) {
 }
 
 function downloadJson(r) {
-  const payload = { domain: S.domain, path: state.path, readAt: new Date(state.loadedAt || Date.now()).toISOString(), window: 'last 7 days', result: r };
+  const payload = { domain: S.domain, path: state.path, readAt: new Date(state.loadedAt || Date.now()).toISOString(), window: 'last 7 days', ...(S.fake ? { fake: true, fakeNote: 'SYNTHETIC DATA generated by optel-fake.js: not real traffic.', scenario: S.scenario } : {}), result: r };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = h('a'); a.href = URL.createObjectURL(blob); a.download = `insights-${(state.path || '/').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'}.json`;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -967,7 +995,7 @@ function setupForm() {
   save.addEventListener('click', () => {
     const d = normalizeDomain(domain.value); const v = input.value.trim(); if (!d || !v) return;
     rememberDomain(S.project, d); rememberKey(d, v);
-    S = siteSettings(params, S.project); state.domainKey = S.domainKey; state.error = ''; run();
+    reload();
   });
   [domain, input].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); }));
   if (needDomain) card.append(h('div', 'row', domain));
@@ -1019,31 +1047,36 @@ function render() {
   sections.forEach(([id, el]) => { el.id = `sec-${id}`; });
   body.append(hero(r), glance(r, sections.map(([id]) => id)), ...sections.map(([, el]) => el));
   const link = h('a', '', 'Open this page in the Optel explorer ', icon('external')); link.href = explorerLink(); link.target = '_blank'; link.rel = 'noopener';
-  body.append(h('div', 'foot', 'Sampled operational telemetry: every session stands for many. Shares under 1% are indicative. ', link));
+  body.append(S.fake
+    ? h('div', 'foot', 'Synthetic telemetry from optel-fake.js: the shape of real data, not measurements.')
+    : h('div', 'foot', 'Sampled operational telemetry: every session stands for many. Shares under 1% are indicative. ', link));
   app.append(body);
 }
 
 let raf = 0;
+const nextLoad = latest();
 async function run() {
-  if (state.loading || !state.path) return;
-  if (!S.domain || !state.domainKey) { render(); return; }
+  if (!state.path) return;
+  const stale = nextLoad();
+  if (!S.domain || !state.domainKey) { state.loading = false; render(); return; }
   configure({ paidMedium: S.paidMedium });
   state.loading = true; state.error = ''; state.done = 0; state.failed = 0;
   const now = new Date(); state.hours = hourList(now); state.total = state.hours.length;
   const pageUrl = `https://${S.domain}${state.path}`;
   render();
   const snap = await loadAiSnapshot();
+  if (stale()) return;
   state.aiMeta = snap || null;
   state.ai = snap?.pages?.[state.path] || null;
   state.aiRef = snap?.referrals?.pages?.[state.path] ? { ...snap.referrals.pages[state.path], fetchedAt: snap.referrals.fetchedAt } : null;
   state.aiLiveError = '';
-  const livePromise = S.ai && state.token
+  const livePromise = brandVisibilityOn(S) && state.token
     ? Promise.all([
       fetchAiLive(state.path, state.token, snap)
-        .then((live) => { if (live.page) { state.ai = live.page; state.aiMeta = live.meta; } else state.aiLiveError = live.reason; })
-        .catch((e) => { state.aiLiveError = e.message; console.warn('[page-insights] Brand Visibility live read failed, using the snapshot', e); }),
+        .then((live) => { if (stale()) return; if (live.page) { state.ai = live.page; state.aiMeta = live.meta; } else state.aiLiveError = live.reason; })
+        .catch((e) => { if (stale()) return; state.aiLiveError = e.message; console.warn('[page-insights] Brand Visibility live read failed, using the snapshot', e); }),
       fetchRefLive(state.path, state.token)
-        .then((ref) => { state.aiRef = ref; })
+        .then((ref) => { if (!stale()) state.aiRef = ref; })
         .catch((e) => console.warn('[page-insights] Brand Visibility referral read failed, using the snapshot', e)),
     ])
     : Promise.resolve();
@@ -1053,12 +1086,13 @@ async function run() {
   const pace = partialPacer();
   try {
     loaded = await loadWeek({
-      domain: S.domain, domainKey: state.domainKey, path: state.path, now,
+      domain: S.domain, domainKey: state.domainKey, path: state.path, now, fake: S.fake, scenario: S.scenario,
       onProgress: (done, total, got) => {
+        if (stale()) return;
         state.done = done; state.total = total;
         if (done < total && pace.due()) {
           cancelAnimationFrame(raf);
-          raf = requestAnimationFrame(() => pace.run(() => { state.result = attachAiReferrals(attachAiSurface(analyze(got, { pageUrl, hours: state.hours }))); render(); }));
+          raf = requestAnimationFrame(() => pace.run(() => { if (stale()) return; state.result = attachAiReferrals(attachAiSurface(analyze(got, { pageUrl, hours: state.hours }))); render(); }));
         } else {
           const s = app.querySelector('.progress i'); if (s) s.style.width = pc(done / total);
           const st = app.querySelector('.stamp'); if (st && st.firstChild?.nodeType === 3) st.firstChild.textContent = `Loading the last 7 days, hour ${done} of ${total}${state.result ? ` · ${n(state.result.sample.views)} views so far` : ''}`;
@@ -1067,6 +1101,7 @@ async function run() {
     });
   } catch (err) {
     await livePromise;
+    if (stale()) return;
     state.loading = false; state.result = null;
     if (err.status === 401 || err.status === 403) {
       // the bundler rejects a wrong key on the first file; forget it and ask again
@@ -1077,6 +1112,7 @@ async function run() {
   }
   const { bundles, failed } = loaded;
   await livePromise;
+  if (stale()) return;
   state.loading = false; state.loadedAt = Date.now(); state.failed = failed;
   state.result = attachAiReferrals(attachAiSurface(analyze(bundles, { pageUrl, hours: state.hours })));
   render();
@@ -1088,7 +1124,7 @@ state.domainKey = S.domainKey;
 state.token = params.get('token') || null; /* standalone testing only; in EW the handshake supplies it */
 if (params.get('path')) {
   state.path = normalizePath(params.get('path'));
-  run();
+  reload();
 } else {
   /* DA SDK handshake: the canvas posts { ready, project, context, token } plus a
      MessagePort ~750ms after the iframe loads. `?nx=<ref>` imports the SDK from
@@ -1104,7 +1140,7 @@ if (params.get('path')) {
     S = siteSettings(params, projectKey(sdk)); state.domainKey = S.domainKey;
     state.path = normalizePath(ctx.path || '/');
     state.token = params.get('token') || sdk.token || null;
-    run();
+    reload();
   }).catch((e) => { clearTimeout(bootTimer); app.replaceChildren(h('p', 'stamp', `Could not load the DA SDK: ${e.message}`)); });
 }
 </script>

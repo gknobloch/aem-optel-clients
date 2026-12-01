@@ -25,6 +25,8 @@ What is here:
 | [`skills/demo-guide/SKILL.md`](skills/demo-guide/SKILL.md) | An agent skill: the self-paced guide a customer gets with the link to a demo site. Checks that the demo is merged, deployed and answering, sorts the use cases into what works from a link and what needs a presenter, captures the live pages, and builds a PDF of six to eight stops in the site's own design, each with a link, what to look for and something to try. `build.js` fails on overflowing pages, missing images and dead links. |
 | [`skills/data-report/SKILL.md`](skills/data-report/SKILL.md) | An agent skill: the follow-up PDF a customer asks for after a brand visibility session, "the data you showed us". Explains the AI discovery-to-revenue funnel and Return on Brand Visibility (RoBV), marks which stages were measured and how, then walks through the reads (Optel visits by theme, Brand Visibility and Semrush prompts, citation attempts, the firm's statements) with the merged sankey, and one cohort sankey per homepage. Findings only, no recommendations. Built from the outputs of `brand-visibility`, `homepage-cohorts` and an optional Brand Visibility agentic-traffic export; Node and Chrome, no packages. |
 
+| [`extensions/experience-workspace/skills/optel-fake-data/SKILL.md`](extensions/experience-workspace/skills/optel-fake-data/SKILL.md) | An Experience Workspace chat skill for sites without Optel data yet: asks about the industry, traffic, devices, channels, goals, cohorts, markets and a demo story, and writes the site's private DA sheet `/optel/fake-data`. Page Insights, Improve Impact and the Cohorts panels then show clearly labelled synthetic numbers, with a Synthetic / Optel switch. Install it in the site's Skills Editor ([how](extensions/experience-workspace/README.md#no-optel-data-yet-the-fake-data-sheet)). |
+
 It grew out of two Experience Workspace panels, which now live here too:
 [`extensions/experience-workspace/`](extensions/experience-workspace/README.md)
 (Page Insights and Improve Impact), for any site whose domain key you have.
@@ -72,6 +74,33 @@ In a browser, import the file with `<script type="module">`. The bundler allows
 any origin. A key in front-end code is visible to every visitor, though, so public
 apps should go through a small proxy that adds the key (pass its URL as `endpoint`).
 
+## No data yet? Fake it
+
+For a demo, a pitch or building a skill before a site has a key or any traffic,
+`optel-fake.js` generates bundles that look like the bundler's: the site's own pages,
+blocks and links, channels, devices, consent, CWV, clicks, dead taps, forms, errors,
+bots and AI agents. No key, no network, deterministic (same input, same bundles).
+
+```bash
+node optel-fake.js profile --site https://main--site--org.aem.live --out profile.json   # pages from query-index.json or sitemap.xml
+node optel-client.js --fake profile.json --last 30d --report summary
+node optel-client.js --fake profile.json --scenario ai-growth,cwv-regression --last 60d --report ai
+OPTEL_FAKE=profile.json node skills/site-merge/scripts/pull.js ...   # skills that run the CLI follow OPTEL_FAKE
+node optel-fake.js scenarios                                         # what each scenario does
+```
+
+`--fake` alone uses a generic site; `--fake <site URL>` reads the pages on the fly. In
+code: `loadBundles({ fake: profile, ... })`. Edit `profile.json` to set page shares,
+views per day, the channel and device mix, CWV and scenario dates.
+
+Every bundle carries `fake: true` and the CLI output says `meta.fake: true`. Fake
+numbers show what a report or a page would look like; never present them as measured.
+
+In Experience Workspace the profile is a private DA sheet (`/optel/fake-data`), written by the
+`optel-fake-data` chat skill, and every panel has a Synthetic / Optel switch: see
+[the fake-data sheet](extensions/experience-workspace/README.md#no-optel-data-yet-the-fake-data-sheet).
+The [guide](docs/guide.md) has a fake-versus-real table for moving to real data.
+
 ## Use the skill
 
 Claude Code: clone the repository and link every skill. The skills find the client and each
@@ -87,7 +116,7 @@ To copy only the first skill instead, keep the client next to it:
 
 ```bash
 mkdir -p ~/.claude/skills/aem-optel
-cp skills/aem-optel/SKILL.md optel-client.js ~/.claude/skills/aem-optel/
+cp skills/aem-optel/SKILL.md optel-client.js optel-fake.js ~/.claude/skills/aem-optel/   # optel-fake.js only for --fake
 ```
 
 Other agents: point them at `skills/aem-optel/SKILL.md`. It is plain Markdown with

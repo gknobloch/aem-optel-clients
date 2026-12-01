@@ -18,6 +18,7 @@
 /* render() and the handlers call each other: the panel re-renders from state */
 /* eslint-disable no-use-before-define */
 import { apply } from '../../scripts/cohorts.js';
+import { loadCohortsJson } from './data.js';
 import rules from '../../scripts/cohort-rules.js';
 import { sendPick, readPick } from '../../scripts/cohort-preview.js';
 import { notesFrom, noteFor, isNoteRef } from '../../scripts/cohort-insights.js';
@@ -757,9 +758,9 @@ async function readPublished(path) {
   return res.text();
 }
 
-async function loadSide() {
+async function loadSide(sdk) {
   const [cj, orig, notes] = await Promise.allSettled([
-    fetch('/cohorts/cohorts.json').then((r) => (r.ok ? r.json() : null)),
+    loadCohortsJson({ rules, sdk }).then((d) => d.cohortsJson),
     readPublished('/'),
     rules.insights?.notes ? fetch(rules.insights.notes, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)) : null,
   ]);
@@ -802,7 +803,7 @@ async function startInWorkspace(sdk) {
   state.path = ctx.path || '/';
   // the editor's live HTML carries no page Metadata block (EW edits it in its Page panel):
   // page-level keys (Cohorts: on, Experiment) come from the published page, the document wins
-  const [, pubMeta] = await Promise.all([loadSide(), readPageMeta(state.path)]);
+  const [, pubMeta] = await Promise.all([loadSide(sdk), readPageMeta(state.path)]);
   // a finished chat turn: the requested edit is in the page by now, or it is not coming
   if (state.capabilities.chatTurnCompleted === 1
     && typeof sdk.actions.subscribeChatTurnCompleted === 'function') {

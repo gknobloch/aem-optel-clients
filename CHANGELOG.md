@@ -10,6 +10,58 @@ change report shapes or classification results; read **Changed** before upgradin
 
 ## [Unreleased]
 
+### Fake data when there is none
+- `optel-fake.js`: synthetic bundles in the bundler's shape, from a profile of the site
+  (`node optel-fake.js profile --site <url>` reads query-index.json or sitemap.xml and each
+  page's blocks and links). Channels, devices, consent, CWV, clicks, dead taps, forms, errors,
+  404s, bots, AI referrals and personal agents; seeded, so the same input gives the same
+  bundles. Scenarios: `ai-growth`, `cwv-regression`, `dead-click-hotspot`, `broken-link`,
+  `campaign`, `agent-surge`, `experiment`.
+- Each traffic source behaves in its own way (`BEHAVIOUR` in `optel-fake.js`): its share of
+  phones, how many glance and leave, how many click through, and where it lands. Paid social is
+  phones that leave, AI referrals are desktops that click through, direct starts on the homepage,
+  search lands deeper. The ratios are directional, after the cohort mix sized for a consumer
+  brand's homepage; the device mix over all visits stays the profile's. Change a source with
+  `profile.behaviour` (sheet: `site` tab, `behaviour`, JSON).
+- Email arrives as webmail or the Gmail app without a tag, or tagged without a referrer; most
+  search ads carry the click id alone; dead taps land mostly on pictures, on phones; a few
+  personal agents browse without a scenario (`profile.agents`).
+- `site` may be a bare host (`www.customer.com`); `consent: none` survives the sheet;
+  `OPTEL_FAKE=on|off` work as `?fake=on|off` do; a sheet with only a pages table is read.
+- `loadBundles({ fake })`, CLI `--fake [profile|url]`, `--scenario`, env `OPTEL_FAKE` and
+  `OPTEL_FAKE_SCENARIO`: no key, no network. Bundles carry `fake: true`; CLI output has
+  `meta.fake`, `meta.fakeNote` and `meta.scenarios`.
+- `site-merge/scripts/pull.js` takes `OPTEL_FAKE` or `OPTEL_FAKE_<ID>` instead of a key.
+- `homepage-cohorts/scripts/fake-rollout.js`: tags fake homepage bundles with the cohort rules,
+  a 90/10 split and an optional lift, so `review.js` can be tried before a rollout. Refuses
+  bundles that are not fake. A goal that no click on the page can reach (a path-only goal) gets
+  no lift, and the summary says so.
+- Page Insights and Improve Impact take `?fake=on` or `?fake=<profile.json URL>` and
+  `?scenario=`: synthetic telemetry in the Experience Workspace canvas without a domain key,
+  with a banner, a fake-labelled summary and export, and no explorer link.
+- The fake-data sheet: a site's profile as the private DA sheet `/optel/fake-data`
+  (`optel-fake.js sheet`, `profileFromSheet`, `settingsFromSheet`; `goals` and `referrers`
+  profile fields). Page Insights, Improve Impact and the Cohorts panels read it with the
+  author's sign-in and size cohorts in the browser (`homepage-cohorts/scripts/size-core.js`,
+  `engine/ew-panel/data.js`).
+- `extensions/experience-workspace/shared/data-source.js`: which data a panel shows (`?fake=`,
+  then real Optel data when the site has it, then this browser, then the sheet's
+  `settings.data`, else the sheet; with no sheet, Optel and the key form) and a switch bar: Synthetic / Optel for this browser, For
+  everyone writes the sheet. No bar once the site has Optel data; "No Optel data yet" when
+  Optel is picked without any.
+- Review fixes: a switch while a panel loads drops the older load; `?fake=off` forces Optel in
+  every panel; the Cohorts panel fetches nothing but `cohorts.json` once it is published and
+  accepts `?optel-base=` only for the configured origin, the default, localhost or `file:`; a
+  bad `site` cell or a failed sheet read shows an error instead of "Loading"; the For everyone
+  select reads the sheet like `settingsFromSheet`; a sheet without `:names` is repaired.
+- Second review: the Cohorts panel still explains an empty state without a sheet (it has no
+  key form); Brand Visibility reads and Improve Impact's demo data no longer land after a newer
+  load (`latest()` in `data-source.js`, tested); one reader for the sheet's `settings.data`.
+- Page Insights reads no Brand Visibility (live or snapshot) while it shows synthetic data:
+  real AI click-throughs no longer sit next to synthetic Optel numbers or in a "SYNTHETIC" export.
+- Chat skill `extensions/experience-workspace/skills/optel-fake-data`: asks about the site and
+  the demo story, then writes the sheet.
+
 ### Docs: what every file is
 - `docs/files.md`: the files of this repository, of a customer workspace and of the site
   (code and content store), with what writes and reads each one, why it lives where it does, and

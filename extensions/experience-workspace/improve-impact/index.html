@@ -143,6 +143,7 @@ details.acc .body { padding: 2px 0 8px; }
 <script type="module">
 import { deriveFindings, headerMetrics, framingLine, createLog, payloadFromInsights, stardustBrief, fmtNum, fmtPct } from './rules.js';
 import { siteSettings, projectKey, rememberDomain, rememberKey, forgetKey, normalizeDomain } from '../shared/site.js';
+import { resolveData, showDataSwitch, latest } from '../shared/data-source.js';
 
 const params = new URLSearchParams(location.search);
 const app = document.getElementById('app');
@@ -183,9 +184,25 @@ const session = createLog(`${variant.order}/${variant.framing}`);
 const { log } = session;
 
 /* ---------- state ---------- */
-const state = { payload: null, derived: null, sdk: null, requested: {}, note: '', path: null };
+const state = {
+  payload: null, derived: null, sdk: null, requested: {}, note: '', path: null,
+};
+const nextLoad = latest();
 /* site settings (../shared/site.js): resolved at boot, once the handshake names the project */
 let S = siteSettings(params);
+
+/* Optel or synthetic (../shared/data-source.js): the URL's ?fake=, this browser's switch, the
+   site's fake-data sheet in DA, else Optel when a domain key is known. Settled before each load. */
+async function settleData(path) {
+  const r = await resolveData({
+    S: siteSettings(params, S.project), sdk: state.sdk, token: state.sdk?.token, params, path: path || '/',
+  });
+  S = r.S;
+  showDataSwitch({
+    decision: r.decision, sheet: r.sheet, sdk: state.sdk, token: state.sdk?.token, project: S.project,
+    onChange: () => start(state.path),
+  });
+}
 /* Experience Workspace names a tool panel after its library row title, lowercased with
    hyphens: "Page Insights" is page-insights. ?insights-panel= when the row is named otherwise. */
 /* translation requests, remembered per host and page */
@@ -462,7 +479,7 @@ const DEMO = 'demo-product-page';
 const fixture = (name) => fetch(`./fixtures/${name}.json`, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`no fixture ${name}`); return r.json(); });
 
 /* null means there is nothing to read yet: the panel asks for the site instead */
-async function loadPayload(path) {
+async function loadPayload(path, stale = () => false) {
   if (params.get('fixture')) return fixture(params.get('fixture'));
   if (!S.domain || !S.domainKey || !path) return null;
   const analyzer = await loadAnalyzer();
@@ -476,9 +493,11 @@ async function loadPayload(path) {
   const { bundles } = await loadWeek({
     domain: S.domain,
     domainKey: S.domainKey,
+    fake: S.fake,
+    scenario: S.scenario,
     path,
     now,
-    onProgress: (done, total) => { const st = app.querySelector('.stamp'); if (st) st.textContent = `Loading the last 7 days, hour ${done} of ${total}…`; },
+    onProgress: (done, total) => { if (stale()) return; const st = app.querySelector('.stamp'); if (st) st.textContent = `Loading the last 7 days, hour ${done} of ${total}…`; },
   });
   const payload = payloadFromInsights(analyze(bundles, { pageUrl, hours }), { path, url: pageUrl });
   if (!payload.metrics.views) payload.emptyNote = emptyPageNote(path);
@@ -506,7 +525,11 @@ function setup(message) {
   });
   [domain, key].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); }));
   const demo = h('button', 'btn secondary', 'Show demo data'); demo.type = 'button';
-  demo.addEventListener('click', async () => { log('demo', {}, { action: true }); show(await fixture(DEMO)); });
+  demo.addEventListener('click', async () => {
+    log('demo', {}, { action: true });
+    const stale = nextLoad(); const payload = await fixture(DEMO);
+    if (!stale()) show(payload);
+  });
   if (needDomain) card.append(h('div', 'field', domain));
   card.append(h('div', 'field', key), h('div', 'row', save, demo));
   app.replaceChildren(card);
@@ -521,13 +544,19 @@ function show(payload) {
   render();
 }
 
+/* A newer start (the data switch, a saved key) supersedes one still loading: its results are dropped. */
 async function start(path) {
   state.path = path;
+  const stale = nextLoad();
   app.replaceChildren(h('p', 'stamp', 'Loading…'));
   let payload;
   try {
-    payload = await loadPayload(path);
+    if (!params.get('fixture')) await settleData(path);
+    if (stale()) return;
+    payload = await loadPayload(path, stale);
+    if (stale()) return;
   } catch (e) {
+    if (stale()) return;
     // a wrong key is refused on the first file (OptelError, status 401/403)
     if (e.status === 401 || e.status === 403) { forgetKey(S.domain); S = siteSettings(params, S.project); setup(`The domain key was rejected for ${S.domain}.`); return; }
     setup(`Live telemetry failed (${e.message}).`); return;

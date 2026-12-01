@@ -28,6 +28,7 @@
 /* eslint-disable no-use-before-define */
 import rules from '../../scripts/cohort-rules.js';
 import { apply } from '../../scripts/cohorts.js';
+import { loadCohortsJson } from './data.js';
 import {
   COHORT_KEYS, parsePage, experiencesOf, previewUrl, groupColor,
 } from './model.js';
@@ -534,18 +535,17 @@ async function showPublished() {
   setDocument(await res.text());
 }
 
-async function loadShares() {
+async function loadShares(sdk) {
   try {
-    const res = await fetch('/cohorts/cohorts.json');
-    state.cohortsJson = res.ok ? await res.json() : null;
+    state.cohortsJson = (await loadCohortsJson({ rules, sdk })).cohortsJson;
   } catch { state.cohortsJson = null; }
 }
 
 async function boot() {
   window.addEventListener('resize', fit);
-  await loadShares();
   const inFrame = window.parent !== window;
   if (!inFrame || params.has('path')) {
+    await loadShares();
     state.path = state.path || rules.pocPath || '/new';
     await showPublished();
     return;
@@ -555,6 +555,7 @@ async function boot() {
   const { default: DA_SDK } = await import(`${nx}/nx/utils/sdk.js`);
   const sdk = await DA_SDK;
   clearTimeout(timer);
+  await loadShares(sdk);
   const ctx = sdk.context || {};
   // the homepage's document is /index; its pages are served at /
   state.path = (ctx.path || rules.pocPath || '/new').replace(/\/index$/, '/');

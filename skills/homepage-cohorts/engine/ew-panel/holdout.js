@@ -200,6 +200,8 @@ function chart(r, color) {
 }
 
 export async function loadReview(cj, rules) {
+  // synthetic cohorts: the example review is built from them, never mixed with a published one
+  if (cj?.meta?.fake) return cj.rules ? { ...mockReview(cj, rules), synthetic: true } : null;
   try {
     const res = await fetch('/cohorts/review.json', { cache: 'no-store' });
     if (res.ok) return await res.json();
@@ -383,7 +385,8 @@ export default function renderHoldout(host, { review, rules, onPick = () => {} }
     h(
       'div',
       'flow-head',
-      review.mock ? h('p', 'mock', 'Example data: no holdout has run yet. The shares and goal rates are real, the effects are invented. Publish /cohorts/review.json to replace it.') : null,
+      review.synthetic ? h('p', 'mock', 'Synthetic data: the shares and goal rates come from the fake-data sheet, the effects are invented. Not real traffic.') : null,
+      !review.synthetic && review.mock ? h('p', 'mock', 'Example data: no holdout has run yet. The shares and goal rates are real, the effects are invented. Publish /cohorts/review.json to replace it.') : null,
       h('h2', '', 'Outcome'),
       h('p', 'sub', `Each cohort against the visitors held back on the original page · ${m.start} to ${m.end} · ${m.bundles?.toLocaleString() || '–'} sampled views. ${split}`),
     ),

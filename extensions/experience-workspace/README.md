@@ -39,15 +39,63 @@ link switches to.
 | `domain` | The hostname visitors see, the one the domain key is for (`www.example.com`). Experience Workspace tells a panel the project and the page path, not the production host. |
 | `domainkey` | The Optel domain key for that host. See the [repo README](../../README.md#getting-a-domain-key). |
 | `paid-medium` | Optional. `utm_medium` values that mean paid on this site, on top of the client's rule, e.g. `video\|social\|ctv\|ott`. |
-| `ai` | Optional, off by default. `on` shows the AI-surface section (Adobe Brand Visibility); needs `site-id` and the workspace token. Work in progress. |
+| `ai` | Optional, off by default. `on` shows the AI-surface section (Adobe Brand Visibility); needs `site-id` and the workspace token. Off while the panel shows synthetic data, so real and synthetic numbers never mix. Work in progress. |
 | `insights-panel` | Optional, Improve Impact only. The Page Insights panel name when its row has another title. |
 | `autosend` | Optional, Improve Impact only. `0` leaves the chat prompt for review instead of sending it. |
 | `cohorts-panel` | Optional. The name of the site's cohort panel (default `cohorts`, a row titled "Cohorts"), opened from a cohort page with no traffic and from Page Insights' cohort chapter. |
+| `fake` | Optional, usually not needed: the [fake-data sheet](#no-optel-data-yet-the-fake-data-sheet) does this for the whole site. `on` forces synthetic data; `off` forces Optel. `on` shows synthetic telemetry from [`optel-fake.js`](../../optel-fake.js) for a generic site, or the URL of a `profile.json` (`node optel-fake.js profile --site …`, served with CORS, e.g. a raw gist) to make it look like the site. No domain key is needed and every panel says the numbers are synthetic. |
+| `scenario` | Optional, with `fake`. Comma-separated optel-fake.js scenarios: `ai-growth`, `cwv-regression`, `dead-click-hotspot`, `broken-link`, `campaign`, `agent-surge`, `experiment`. |
 
 Whatever the URL leaves out the panel asks for once: the domain is remembered
 per project, the key per host, both in this browser. A key in the row URL is
 visible to everyone who can read the site's config; leave it out to have
 each author enter it.
+
+## No Optel data yet: the fake-data sheet
+
+A site without traffic (or without a domain key yet) can show believable, clearly labelled
+synthetic numbers in Page Insights, Improve Impact and the homepage-cohorts panels. The
+profile lives in the site's own DA content, as the sheet `/optel/fake-data`:
+
+- **Make it** with the `optel-fake-data` chat skill ([`skills/optel-fake-data/SKILL.md`](skills/optel-fake-data/SKILL.md)):
+  it asks about the industry, traffic, devices, channels, goals, cohorts, markets and a demo
+  story, and writes the sheet. Or from a terminal: `node optel-fake.js sheet --from profile.json > fake-data.json`
+  (`node optel-fake.js profile --site https://… > profile.json` reads a site's pages first) and
+  upload it to `https://admin.da.live/source/{org}/{site}/optel/fake-data.json` (multipart field `data`).
+- **Never publish it.** The panels read the DA source with the author's sign-in, so the sheet
+  needs no preview and stays off the public site.
+- Pages listed without blocks get theirs from the DA source of the page (and `/nav`,
+  `/footer`), and the page open in the editor is always included.
+
+**Which data a panel shows**, first match wins:
+
+1. `fake=` in the library row URL (`on`, `off`, or a profile URL);
+2. Optel, when the site has Optel data: this browser has a domain key for the host (for the
+   cohorts panels: `/cohorts/cohorts.json` is published). The panels then show no switch;
+3. this browser's choice: the bar at the top of each panel says "Synthetic data" (yellow), or
+   "No Optel data yet" (grey) and why, with **Synthetic / Optel** buttons and **Follow the site**;
+4. the sheet's `settings` tab, `data` = `fake` or `optel`: the bar's **For everyone** select
+   writes it back to the sheet;
+5. `auto`: the sheet; without one, Optel: the panel asks for the domain key and shows no bar,
+   as before there was fake data. `fake=on` (or the bar's Synthetic, once shown) gives a
+   generic synthetic site.
+
+A panel that switches while it loads drops the older load. The Cohorts panel loads the
+generator from `rules.fakeData.base`; `?optel-base=` may override it only with that origin,
+the default one, `localhost` or `file:` (pin a release by pointing `fakeData.base` at a
+tagged copy). With `cohorts.json` published it fetches nothing else.
+
+Every synthetic number is labelled as such. Never present it as measured.
+
+**Going live with real data:** enter the domain key in a panel (or put `domainkey` in the row
+URL) and, for the cohorts panels, publish `/cohorts/cohorts.json` from `size.js`. The panels
+then show Optel for everyone, whatever the sheet or anyone's switch says, and the switch goes
+away. Delete the sheet when you no longer need it.
+
+**Install the chat skill** on a site: open the Skills Editor
+(`https://da.live/apps/skills#/{org}/{site}`) and paste `SKILL.md`, or write it to
+`/.da/skills/optel-fake-data.md` and add a row `optel-fake-data` (key, content, status
+`approved`) to the `skills` sheet of the site's DA config.
 
 ## Pages with cohorts
 

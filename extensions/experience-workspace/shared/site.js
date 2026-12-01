@@ -11,6 +11,9 @@
  *                            the client's rule (see configure() in analyze.js)
  *   ?ai=on                   AI-surface section (Brand Visibility); off by default
  *   ?site-id=...             Brand Visibility site id, read only with ai=on
+ *   ?fake=on|<profile url>   no data yet: synthetic telemetry from optel-fake.js, no key needed;
+ *                            a profile.json URL (served with CORS) makes it look like the site
+ *   ?scenario=a,b            with fake: optel-fake.js scenarios (ai-growth, cwv-regression, ...)
  *
  * Experience Workspace tells a panel the project (org and site) and the page
  * path, not the production host, so a domain typed into the panel is
@@ -47,6 +50,9 @@ export const forgetKey = (domain) => write(keyStore(domain), null);
  * the rest come from this browser. `domain` or `domainKey` may be empty:
  * the panel then asks for them.
  */
+/** Brand Visibility is real data: read only next to real telemetry, never into a synthetic panel. */
+export const brandVisibilityOn = (S) => !!S.ai && !S.fake;
+
 export function siteSettings(params, project = '') {
   const domain = normalizeDomain(params.get('domain')) || normalizeDomain(read(domainStore(project)));
   if (params.get('domain') && domain) rememberDomain(project, domain);
@@ -55,10 +61,16 @@ export function siteSettings(params, project = '') {
   const ai = params.get('ai') === 'on';
   const siteIdStore = `bv-site-id:${domain}`;
   if (ai && params.get('site-id')) write(siteIdStore, params.get('site-id'));
+  const fakeParam = params.get('fake');
+  const fakeOff = !!fakeParam && ['0', 'off', 'false', 'no'].includes(fakeParam.toLowerCase());
+  const fake = fakeParam && !fakeOff ? fakeParam : null;
   return {
     project,
-    domain,
-    domainKey: urlKey || (domain ? read(keyStore(domain)) : null),
+    domain: domain || (fake ? 'www.example.com' : ''),
+    domainKey: fake ? 'fake' : urlKey || (domain ? read(keyStore(domain)) : null),
+    fake,
+    fakeOff,
+    scenario: fake ? params.get('scenario') || '' : '',
     paidMedium: params.get('paid-medium') || '',
     ai,
     siteId: ai ? (params.get('site-id') || read(siteIdStore)) : null,

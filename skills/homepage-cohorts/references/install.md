@@ -217,7 +217,7 @@ imports those two files, and `*.aem.page` / `*.aem.live` send no CORS headers fo
 
 | From | To |
 | --- | --- |
-| `engine/ew-panel/index.html`, `panel.js`, `model.js`, `edits.js`, `cohorts.css` | `tools/cohorts/` |
+| `engine/ew-panel/index.html`, `panel.js`, `model.js`, `edits.js`, `data.js`, `cohorts.css` | `tools/cohorts/` |
 | `engine/ew-panel/gallery.html`, `gallery.js`, `gallery.css`, `flow.js`, `holdout.js` (the gallery, §7b) | `tools/cohorts/` |
 
 Register it with a `library` row in the site's Experience Workspace config
@@ -235,6 +235,13 @@ panel can be tried before it reaches `main`.
   page (`{path}.plain.html`, page metadata from the page head) and says "published".
 - **Shares** per experience come from `cohorts.json` at `/cohorts/cohorts.json` (size.js
   output), previewed and not published; without it the panel leaves shares out.
+- **No Optel data yet**: with the site's fake-data sheet in DA (`/optel/fake-data`, see the
+  [Experience Workspace README](../../../extensions/experience-workspace/README.md#no-optel-data-yet-the-fake-data-sheet)),
+  the panel and gallery size the rules in the browser on synthetic bundles (`engine/ew-panel/data.js`:
+  optel-fake.js and `scripts/size-core.js`, imported from GitHub Pages; `rules.fakeData.base` or
+  `?optel-base=` points elsewhere). Nothing is written to the site. A bar at the top says which
+  data is shown and switches it: auto picks `cohorts.json` when it is published, else the sheet.
+  The Holdout view builds its example from those shares and labels it synthetic.
 - **Data files stay off the live site.** `cohorts.json`, `review.json` and the notes file
   (`insights.json`, `content-model.md`) hold the site's shares, rates and findings. Nothing a
   visitor gets needs them: only Explain sections, this panel and the gallery read them, on

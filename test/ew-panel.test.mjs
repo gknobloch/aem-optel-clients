@@ -195,3 +195,68 @@ test('source label: one path as is, many as "first +N more", old comma lists too
   assert.equal(pathLabel({ path: '/' }), '/');
   assert.equal(pathLabel({}), '');
 });
+
+test('data source: the fake-data sheet sizes synthetic cohorts in the browser; a published cohorts.json wins', async () => {
+  const { pathToFileURL } = await import('node:url');
+  const { sheetFromProfile } = await import('../optel-fake.js');
+  const base = pathToFileURL(`${process.cwd()}/`).href;
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  globalThis.window = { location: { search: `?optel-base=${encodeURIComponent(base)}` } };
+  globalThis.sessionStorage = storage; globalThis.localStorage = storage;
+  const sheet = sheetFromProfile({
+    site: 'https://www.example.com', seed: 3, viewsPerDay: 300, referrers: { 'https://portal.example/': 1 },
+    pages: [{ path: '/', share: 0.6, blocks: [{ name: 'hero', links: ['/pricing'] }] }, { path: '/pricing', share: 0.4, blocks: [] }],
+  });
+  let published = null;
+  const urls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    if (String(url) === '/cohorts/cohorts.json') return published ? new Response(JSON.stringify(published)) : new Response('', { status: 404 });
+    if (String(url).endsWith('/optel/fake-data.json')) return new Response(JSON.stringify(sheet));
+    return new Response('', { status: 404 });
+  };
+  try {
+    const { loadCohortsJson } = await import(`../skills/homepage-cohorts/engine/ew-panel/data.js?t=${Date.now()}`);
+    const sdk = { context: { org: 'org', repo: 'site' }, token: 't' };
+    store.set('optel-data:org/site', 'fake');
+    const fake = await loadCohortsJson({ rules, sdk, bar: false });
+    assert.equal(fake.mode, 'fake');
+    assert.equal(fake.decision.source, 'browser');
+    assert.equal(fake.cohortsJson.meta.fake, true);
+    assert.ok(fake.cohortsJson.rules.some((r) => r.share > 0));
+    assert.ok(urls.some((u) => u === 'https://admin.da.live/source/org/site/optel/fake-data.json'));
+    store.set('optel-data:org/site', 'optel');
+    const none = await loadCohortsJson({ rules, sdk, bar: false });
+    assert.deepEqual([none.mode, none.cohortsJson, none.decision.empty], ['optel', null, true]);
+    published = { meta: { real: true }, rules: [] };
+    store.set('optel-data:org/site', 'fake');
+    urls.length = 0;
+    const real = await loadCohortsJson({ rules, sdk, bar: false });
+    assert.deepEqual(urls, ['/cohorts/cohorts.json'], 'published: no DA read, no remote code');
+    assert.deepEqual([real.mode, real.decision.source], ['optel', 'data'], 'published data beats the browser');
+    assert.deepEqual(real.cohortsJson.meta, { real: true });
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.window;
+  }
+});
+
+test('data source: ?optel-base= only for the configured origin, the default, localhost or file:', async () => {
+  globalThis.window = { location: { search: '' } };
+  try {
+    const { baseOf, allowedBase } = await import(`../skills/homepage-cohorts/engine/ew-panel/data.js?t=${Date.now()}`);
+    const rules = { fakeData: { base: 'https://me.github.io/aem-optel-clients' } };
+    assert.equal(baseOf(rules, null), 'https://me.github.io/aem-optel-clients/');
+    assert.equal(baseOf(rules, 'https://me.github.io/other/'), 'https://me.github.io/other/');
+    assert.equal(baseOf(rules, 'https://evil.example/x/'), 'https://me.github.io/aem-optel-clients/');
+    assert.equal(baseOf({}, 'http://localhost:3000'), 'http://localhost:3000/');
+    assert.ok(allowedBase('https://keepthebyte.github.io/aem-optel-clients/', 'https://me.github.io/'));
+    assert.ok(allowedBase('file:///tmp/x/', null));
+    assert.ok(!allowedBase('http://me.github.io/', 'https://me.github.io/'));
+    assert.ok(!allowedBase('not a url', null));
+  } finally {
+    delete globalThis.window;
+  }
+});
