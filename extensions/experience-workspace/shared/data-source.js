@@ -95,17 +95,19 @@ export function dataMode({
 export async function resolveData({
   S, sdk, token, params, path = '/', fetch: f,
 }) {
-  const sheet = await readFakeSheet({
+  const urlFake = S.fake && S.fake !== true ? S.fake : null;
+  const hasKey = !!(S.domainKey && S.domainKey !== 'fake');
+  // a site with Optel data shows it whatever the sheet says: no DA read, no generator to load
+  const sheet = hasKey && !urlFake ? null : await readFakeSheet({
     sdk, token, project: S.project, ...(f ? { fetch: f } : {}),
   });
-  const fakeMod = sheet ? await import(FAKE) : null;
   const sheetMode = sheet ? sheetModeOf(sheet) : null;
   const decision = dataMode({
-    urlFake: S.fake && S.fake !== true ? S.fake : null,
+    urlFake,
     urlOff: !!S.fakeOff,
     browser: browserMode(S.project),
     sheetMode,
-    hasKey: !!(S.domainKey && S.domainKey !== 'fake'),
+    hasKey,
     hasSheet: !!sheet,
   });
   if (decision.mode === 'optel') {
@@ -119,7 +121,8 @@ export async function resolveData({
   }
   let profile = null;
   if (decision.source !== 'url' && sheet) {
-    profile = await completeProfile(fakeMod.profileFromSheet(sheet), {
+    const { profileFromSheet } = await import(FAKE);
+    profile = await completeProfile(profileFromSheet(sheet), {
       sdk, token, project: S.project, path, ...(f ? { fetch: f } : {}),
     });
   }
@@ -153,7 +156,9 @@ export async function completeProfile(profile, {
     const res = await f(sourceUrl(project, `${p === '/' ? '/index' : p.replace(/\/$/, '/index')}.html`));
     return res.ok ? res.text() : null;
   };
-  return fillPages({ ...profile, pages }, { read: readPage, origin: profile.site || 'https://www.example.com', maxPages });
+  return fillPages({ ...profile, pages }, {
+    read: readPage, origin: profile.site || 'https://www.example.com', maxPages, first: [open],
+  });
 }
 
 /**

@@ -152,6 +152,52 @@ test('fake: goals draw clicks, referrers send the referral visits', async () => 
   assert.ok(sources(base).some((s) => defaults.test(s)));
 });
 
+test('fake: each source has its own devices, engagement and landing pages; the site keeps its device mix', async () => {
+  const { bundles } = await load(true, { start: '2026-08-01', end: END });
+  const visits = bundles.filter((b) => optel.isHumanView(b) && optel.classifyAcquisition(b));
+  const of = (label) => visits.filter((b) => optel.classifyAcquisition(b).label.startsWith(label));
+  const share = (bs, test) => bs.filter(test).length / Math.max(1, bs.length);
+  const phone = (b) => b.userAgent.startsWith('mobile');
+  const clickedThrough = (b) => b.events.some((e) => e.checkpoint === 'click' && optel.classifyClick(e, b.url) === 'link');
+  const home = (b) => new URL(b.url).pathname === '/';
+  assert.ok(of('paid:social').length > 50 && of('earned:ai').length > 50);
+  assert.ok(share(of('paid:social'), phone) > 0.75, `paid social on phones ${share(of('paid:social'), phone)}`);
+  assert.ok(share(of('earned:ai'), phone) < 0.45, `AI referrals on phones ${share(of('earned:ai'), phone)}`);
+  assert.ok(share(of('earned:ai'), clickedThrough) > share(of('paid:social'), clickedThrough) * 2, 'AI referrals click through, paid social leaves');
+  assert.ok(share(of('earned:direct'), home) > share(of('earned:search'), home) * 1.5, 'direct visits start on the homepage, search lands deeper');
+  // the profile says 50% phones: the sources shift who is on a phone, not how many
+  assert.ok(Math.abs(share(visits, phone) - 0.5) < 0.04, `phones over all visits ${share(visits, phone)}`);
+  // email: webmail referrers without a tag, tags without a referrer, both owned:email
+  const email = of('owned:email');
+  const ref = (b) => b.events.find((e) => e.checkpoint === 'enter').source;
+  assert.ok(email.some((b) => /mail\.google\.com|android-app:\/\/com\.google\.android\.gm/.test(ref(b))) && email.some((b) => !ref(b)));
+  // most search ads carry the click id alone
+  const ads = of('paid:search');
+  assert.ok(share(ads, (b) => b.events.some((e) => e.checkpoint === 'utm')) < 0.5);
+  assert.ok(bundles.some(optel.isPersonalAgent), 'a few personal agents without a scenario');
+});
+
+test('fake: internal visits come from the domain asked for; a bare host is a site; null survives the sheet', async () => {
+  const profile = { site: 'https://main--site--org.aem.live', sources: { internal: 1 } };
+  const { bundles } = await load(profile, { domain: 'www.customer.com', end: '2026-09-03' });
+  const visits = bundles.filter((b) => optel.isHumanView(b) && optel.classifyAcquisition(b));
+  assert.ok(visits.length > 20 && visits.every((b) => optel.classifyAcquisition(b).label.startsWith('owned:internal')), 'support.customer.com is the brand, not a referral');
+
+  assert.equal(fake.compileProfile({ site: 'www.customer.com' }).site, 'https://www.customer.com');
+  const bare = await load({ site: 'www.customer.com' }, { end: '2026-09-03' });
+  assert.ok(bare.bundles.length > 0 && bare.failed.length === 0);
+
+  const back = fake.profileFromSheet(JSON.parse(JSON.stringify(fake.sheetFromProfile({ consent: null }))));
+  assert.equal(back.consent, null, 'no cookie banner stays no cookie banner');
+  const noBanner = await load(back, { end: '2026-09-03' });
+  assert.ok(!noBanner.bundles.some((b) => b.events.some((e) => e.checkpoint === 'consent')));
+
+  const single = { ':type': 'sheet', data: [{ path: '/only', share: '', blocks: 'hero' }] };
+  assert.ok(fake.isSheet(single));
+  const one = await load(single, { end: '2026-09-03' });
+  assert.ok(one.bundles.every((b) => new URL(b.url).pathname === '/only'));
+});
+
 test('CLI --fake needs no key and labels the output', () => {
   const env = { ...process.env };
   delete env.OPTEL_DOMAIN_KEY;
@@ -162,6 +208,9 @@ test('CLI --fake needs no key and labels the output', () => {
   assert.deepEqual(out.meta.scenarios, ['campaign']);
   assert.match(out.meta.fakeNote, /SYNTHETIC/);
   assert.throws(() => execFileSync(process.execPath, [path.join(root, 'optel-client.js'), '--domain', 'www.example.com', '--scenario', 'campaign'], { env, stdio: 'pipe' }), /needs --fake/);
+  const on = JSON.parse(execFileSync(process.execPath, [path.join(root, 'optel-client.js'), '--last', '2d', '--report', 'summary', '--quiet'], { env: { ...env, OPTEL_FAKE: 'on' }, encoding: 'utf8' }));
+  assert.equal(on.meta.fake, true, 'OPTEL_FAKE=on is a generic site, as ?fake=on in the panels');
+  assert.throws(() => execFileSync(process.execPath, [path.join(root, 'optel-client.js'), '--domain', 'www.example.com', '--last', '2d', '--report', 'summary', '--quiet'], { env: { ...env, OPTEL_FAKE: 'off' }, stdio: 'pipe' }), (err) => !/ENOENT/.test(String(err.stderr)), 'OPTEL_FAKE=off is not a profile file');
 });
 
 test('fake-rollout.js tags fake homepage views for review.js and refuses real ones', async () => {
@@ -179,6 +228,24 @@ test('fake-rollout.js tags fake homepage views for review.js and refuses real on
   const control = aud.filter((b) => b.events.find((e) => e.checkpoint === 'audience').target === 'control').length / aud.length;
   assert.ok(control > 0.05 && control < 0.15, `control ${control}`);
   assert.ok(sum.rules.some((r) => r.rule !== 'none'), 'some views match a cohort rule');
+
+  // a pattern that starts with a regex escape still gets its lift; a goal that is only a path is
+  // the page viewed, which no click reaches: the summary says no lift was given
+  const runWith = (name, goal) => {
+    const file = path.join(tmp, name);
+    fs.writeFileSync(file, fs.readFileSync(rules, 'utf8').replace(/goal: \{[^}]*\}/g, `goal: ${goal}`));
+    const out = path.join(tmp, `${name}.jsonl`);
+    const res = JSON.parse(execFileSync(process.execPath, [path.join(H, 'scripts/fake-rollout.js'), '--rules', file, '--bundles', path.join(tmp, 'in.jsonl'), '--out', out, '--lift', '0.5'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+    return { res, rows: fs.readFileSync(out, 'utf8').trim().split('\n').map(JSON.parse) };
+  };
+  const escaped = runWith('escaped.mjs', "{ click: '\\\\bdemo' }");
+  // the generic site has a .cta block of its own: count what the rollout added
+  const cta = (rows, re = /./) => rows.reduce((n, row) => n + row.events.filter((e) => e.source === '.cta a' && re.test(e.target || '')).length, 0);
+  assert.ok(cta(escaped.rows, /\/demo$/) > cta(bundles, /\/demo$/), 'a \\b pattern gets goal clicks');
+  const byPath = runWith('by-path.mjs', "{ path: 'quote' }");
+  const lifted = byPath.res.rules.filter((r) => r.rule !== 'none');
+  assert.ok(lifted.length && lifted.every((r) => r.lift === 0 && r.liftAsked === 0.5), 'a path goal: no lift, and the summary says so');
+  assert.equal(cta(byPath.rows), cta(bundles));
 
   fs.writeFileSync(path.join(tmp, 'real.jsonl'), JSON.stringify({ ...bundles[0], fake: undefined }));
   assert.throws(() => run(['--bundles', path.join(tmp, 'real.jsonl'), '--out', path.join(tmp, 'x.jsonl')]), /not fake/);

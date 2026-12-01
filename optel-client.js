@@ -1954,7 +1954,7 @@ async function cli(argv) {
   if (args.help || args.h) { process.stdout.write(`${HELP}\n`); return; }
   const fakeArg = args.fake ?? process.env.OPTEL_FAKE;
   let fake;
-  if (fakeArg && !['0', 'false', 'no'].includes(String(fakeArg).toLowerCase())) {
+  if (fakeArg && !['0', 'false', 'no', 'off'].includes(String(fakeArg).toLowerCase())) {
     const { resolveProfile } = await import('./optel-fake.js');
     fake = await resolveProfile(fakeArg, { scenarios: args.scenario || process.env.OPTEL_FAKE_SCENARIO });
     if (!args.domain && !args.org) args.domain = new URL(fake.site || 'https://www.example.com').hostname;

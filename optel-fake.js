@@ -25,6 +25,10 @@
  *   the mix of devices and traffic sources, Core Web Vitals quality, bots, consent banner.
  *   Every field has a default, so `{}` is a valid profile (a generic B2B site).
  *
+ *   Sources differ (BEHAVIOUR): visits from paid social are mostly phones that leave, AI
+ *   referrals mostly desktops that click through, direct visits start on the homepage. The
+ *   profile sets the averages; `profile.behaviour` changes one source.
+ *
  *   Bundles are generated per UTC hour from a seed (profile.seed, the domain and the
  *   hour), so the same request always answers the same bundles, and hourly, daily and
  *   monthly loads of one range hold the same views: a daily file is its 24 hours, a
@@ -110,14 +114,16 @@ export const DEFAULT_PROFILE = {
   timezoneOffset: 0, // hours from UTC of most visitors: shapes the daily curve (-5 = US East)
   entryShare: 0.62, // share of views that start a visit (the rest navigate inside the site)
   bots: 0.08, // share of bundles from crawlers and monitoring (excluded by every report)
+  agents: 0.004, // personal AI agents (ChatGPT agent, Claude agent, ...) per human view; the agent-surge scenario adds to it
   devices: {
     'mobile:ios': 0.28, 'mobile:android': 0.22, 'desktop:windows': 0.32, 'desktop:mac': 0.16, 'desktop:linux': 0.02,
   },
   sources: { // visit mix; 'paid-ai' (ads in ChatGPT) only through the ai-growth scenario
     direct: 0.24, search: 0.34, 'paid-search': 0.1, social: 0.06, 'paid-social': 0.04, ai: 0.03, email: 0.06, referral: 0.1, internal: 0.03,
   },
-  engagement: 0.38, // share of views with a content click
-  glance: 0.3, // share of landing views that see the first screen and leave
+  engagement: 0.38, // share of views with a content click, on average: each source differs (BEHAVIOUR)
+  glance: 0.3, // share of landing views that see the first screen and leave, on average (BEHAVIOUR)
+  behaviour: null, // { 'paid-social': { mobile: 5, glance: 2, engage: 0.4, home: 1, deep: 0, goal: 3 } }: change how a source behaves
   deadClicks: 0.03, // share of views with a tap on something that is not a link or button
   formRate: 0.3, // share of views of a page with a form that start filling it
   submitRate: 0.45, // share of those that submit
@@ -276,6 +282,9 @@ const isInternal = (link) => link.startsWith('/');
 /** Fill defaults, rank pages, resolve scenarios. Throws on an unknown scenario. */
 export function compileProfile(input = {}, { now = new Date() } = {}) {
   const p = { ...DEFAULT_PROFILE, ...input };
+  // 'www.customer.com' typed in a sheet is a site too; a cell that is no host at all falls back to the example site
+  const typedSite = String(p.site || '').trim();
+  try { p.site = new URL(/^https?:\/\//i.test(typedSite) ? typedSite : `https://${typedSite}`).origin; } catch { p.site = DEFAULT_PROFILE.site; }
   const cwv = typeof p.cwv === 'string' ? CWV_PRESETS[p.cwv] : { ...CWV_PRESETS.average, ...p.cwv };
   if (!cwv) throw new Error(`profile.cwv must be good, average, poor or { lcp, cls, inp, ttfb }, not ${p.cwv}`);
   const pages = (p.pages && p.pages.length ? p.pages : genericPages()).map((pg, i) => ({
@@ -332,11 +341,39 @@ export function compileProfile(input = {}, { now = new Date() } = {}) {
     isGoal,
     goalWeight: (link) => (goalList.length ? goalWeight.get(link) || 1 : 1),
     referrers,
-    // AI assistants cite deep pages more than search does; paid sends people to conversion pages
-    landing: {
-      ai: pages.map((pg) => [pg, pg.share ** 0.5 * (1 + deepScore(pg))]),
-      paid: pages.map((pg) => [pg, pg.share * (isGoal(pg.path) ? 6 : 1)]),
-    },
+  };
+  // each source: its own devices, engagement and landing pages (BEHAVIOUR)
+  const traits = (source) => ({ ...PLAIN, ...BEHAVIOUR[source], ...(p.behaviour || {})[source] });
+  const isPhone = (ua) => ua.startsWith('mobile');
+  const deviceList = Object.entries(p.devices).map(([ua, w]) => [ua, Number(w) || 0]);
+  const phones = deviceList.filter(([ua]) => isPhone(ua)).reduce((a, [, w]) => a + w, 0);
+  const others = deviceList.reduce((a, [, w]) => a + w, 0) - phones;
+  const phoneShare = (odds) => (phones * odds) / (phones * odds + others || 1);
+  const mixed = Object.entries(p.sources).map(([source, w]) => [traits(source).mobile, Number(w) || 0]);
+  const mixTotal = mixed.reduce((a, [, w]) => a + w, 0) || 1;
+  // one factor on every source's odds, so that all visits together keep the profile's share of phones
+  let balance = 1;
+  if (phones > 0 && others > 0) {
+    let lo = 0.01;
+    let hi = 100;
+    for (let i = 0; i < 40; i += 1) {
+      balance = Math.sqrt(lo * hi);
+      const got = mixed.reduce((a, [odds, w]) => a + w * phoneShare(odds * balance), 0) / mixTotal;
+      if (got > phoneShare(1)) hi = balance; else lo = balance;
+    }
+  }
+  const made = new Map();
+  ctx.behaviour = (source) => {
+    if (!made.has(source)) {
+      const t = traits(source);
+      made.set(source, {
+        ...t,
+        devices: deviceList.map(([ua, w]) => [ua, isPhone(ua) ? w * t.mobile * balance : w]),
+        // AI assistants cite deep pages more than search does (the flatter share); paid sends people to conversion pages
+        landing: pages.map((pg) => [pg, (source.endsWith('ai') ? pg.share ** 0.5 : pg.share) * (pg.path === '/' ? t.home : 1 + t.deep * deepScore(pg)) * (isGoal(pg.path) ? t.goal : 1)]),
+      });
+    }
+    return made.get(source);
   };
   ctx.perHour = (t) => {
     const local = (t.getUTCHours() + Math.round(p.timezoneOffset) + 48) % 24;
@@ -372,9 +409,39 @@ const REFERRALS = ['https://www.g2.com/', 'https://www.capterra.com/', 'https://
 const PAID_SOCIAL = { linkedin: ['https://www.linkedin.com/', 'li_fat_id'], facebook: ['https://www.facebook.com/', 'fbclid'], tiktok: ['https://www.tiktok.com/', 'ttclid'], x: ['https://x.com/', 'twclid'] };
 const AGENTS = [['chatgpt-agent', 0.5], ['claude-agent', 0.2], ['google-agent', 0.15], ['manus-user', 0.1], ['meta-agent', 0.05]];
 
-/** Referrer, utm tags, click ids for a visit from one source. */
-function acquisition(r, source, ctx) {
-  const regDomain = new URL(ctx.site).hostname.split('.').slice(-2).join('.');
+const WEBMAIL = [['https://mail.google.com/', 0.7], ['https://mail.yahoo.com/', 0.18], ['https://outlook.live.com/', 0.12]];
+
+/**
+ * How the visits of one source differ from the site's average. Without this every channel
+ * looks the same (same phones, same bounce), which no real site shows.
+ *   mobile  odds of a phone against the profile's device mix (5 = five times the odds)
+ *   glance  x profile.glance: saw the first screen and left
+ *   engage  x profile.engagement: clicked through
+ *   home    landing weight of the homepage;  deep: extra weight per path level;  goal: weight of goal pages
+ * Directional, not measured: the ratios follow the cohort mix sized for a consumer brand's
+ * homepage (paid social is phones that leave, AI referrals are desktops that click through,
+ * email reads on the phone, paid search rarely bounces). `social` and `internal` are estimates.
+ * The device mix over all visits stays the profile's (compileProfile rebalances it).
+ */
+export const BEHAVIOUR = {
+  direct: { mobile: 1, glance: 1.1, engage: 0.9, home: 2.5, deep: 0, goal: 1 },
+  search: { mobile: 0.85, glance: 0.9, engage: 1.1, home: 0.5, deep: 0.35, goal: 1 },
+  'paid-search': { mobile: 1.1, glance: 0.6, engage: 0.9, home: 1, deep: 0, goal: 6 },
+  social: { mobile: 2.5, glance: 1.4, engage: 0.8, home: 0.6, deep: 0.5, goal: 1 },
+  'paid-social': { mobile: 5, glance: 1.7, engage: 0.65, home: 1, deep: 0, goal: 6 },
+  ai: { mobile: 0.5, glance: 0.5, engage: 1.5, home: 0.5, deep: 1, goal: 1.5 },
+  'paid-ai': { mobile: 0.6, glance: 0.7, engage: 1.2, home: 1, deep: 0, goal: 6 },
+  email: { mobile: 1.8, glance: 1.3, engage: 1, home: 1.5, deep: 0, goal: 2 },
+  referral: { mobile: 0.5, glance: 1.2, engage: 1.1, home: 1, deep: 0.2, goal: 1.5 },
+  internal: { mobile: 0.7, glance: 0.8, engage: 1.1, home: 1, deep: 0, goal: 1 },
+  campaign: { mobile: 5, glance: 1.7, engage: 0.65, home: 1, deep: 0, goal: 1 },
+};
+const PLAIN = { mobile: 1, glance: 1, engage: 1, home: 1, deep: 0, goal: 1 };
+
+/** Referrer, utm tags, click ids for a visit from one source, to `domain`, on device `ua`. */
+function acquisition(r, source, ctx, domain, ua = '') {
+  // the brand's other property (support, shop, login): same registrable domain as the site visited
+  const regDomain = domain.split('.').slice(-2).join('.');
   switch (source) {
     case 'search': return { enter: pickW(r, SEARCH) };
     case 'paid-search': {
@@ -382,7 +449,8 @@ function acquisition(r, source, ctx) {
       return {
         enter: bing ? 'https://www.bing.com/' : 'https://www.google.com/',
         paid: bing ? ['microsoft', 'msclkid'] : ['google', pick(r, ['gclid', 'gclid', 'gbraid', 'wbraid'])],
-        utm: [['utm_source', bing ? 'bing' : 'google'], ['utm_medium', 'cpc'], ['utm_campaign', pick(r, ['brand', 'generic', 'competitor'])]],
+        // most search ads land with the click id alone (auto-tagging): only some carry utm tags
+        utm: chance(r, 0.3) ? [['utm_source', bing ? 'bing' : 'google'], ['utm_medium', 'cpc'], ['utm_campaign', pick(r, ['brand', 'generic', 'competitor'])]] : [],
         redirect: chance(r, 0.35),
       };
     }
@@ -399,9 +467,17 @@ function acquisition(r, source, ctx) {
       return { enter: ref, utm: ref.includes('chatgpt') && chance(r, 0.55) ? [['utm_source', 'chatgpt.com']] : [] };
     }
     case 'paid-ai': return { enter: 'https://chatgpt.com/', paid: ['openai', pick(r, ['oppref', 'olref'])], redirect: chance(r, 0.2) };
-    case 'email': return {
-      enter: '', utm: [['utm_source', 'newsletter'], ['utm_medium', 'email'], ['utm_campaign', pick(r, ['monthly_digest', 'product_update', 'webinar_invite'])]], email: chance(r, 0.5) ? ['marketo', 'mkt_tok'] : null,
-    };
+    case 'email': {
+      // webmail and the Gmail app on Android send a referrer and often no tag; mail apps send neither,
+      // so only the tags of the newsletter tool say it was email
+      const webmail = ua.startsWith('mobile:android') ? chance(r, 0.45) && 'android-app://com.google.android.gm/' : !ua.startsWith('mobile') && chance(r, 0.55) && pickW(r, WEBMAIL);
+      const tagged = !webmail || chance(r, 0.35);
+      return {
+        enter: webmail || '',
+        utm: tagged ? [['utm_source', 'newsletter'], ['utm_medium', 'email'], ['utm_campaign', pick(r, ['monthly_digest', 'product_update', 'webinar_invite'])]] : [],
+        email: tagged && chance(r, 0.5) ? ['marketo', 'mkt_tok'] : null,
+      };
+    }
     case 'referral': return { enter: pickW(r, ctx.referrers) };
     case 'internal': return { enter: `https://support.${regDomain}/` };
     case 'campaign': {
@@ -476,16 +552,16 @@ function makeBundle(ctx, r, hourStart, domain, force = {}) {
     return bundle(`${origin}${page.path}`, pickW(r, [['bot:crawler', 0.55], ['bot:monitoring', 0.25], ['bot:seo', 0.2]]));
   }
 
-  const ua = force.ua || pickW(r, ctx.devices);
-  const mobile = ua.startsWith('mobile');
   const visit = !!force.source || chance(r, ctx.entryShare);
+  const source = visit ? force.source || pickW(r, ctx.sourceMix(time)) : null;
+  // who comes from where: paid social is phones, AI referrals and review sites are desktops
+  const traits = visit ? ctx.behaviour(source) : PLAIN;
+  const ua = force.ua || pickW(r, visit ? traits.devices : ctx.devices);
+  const mobile = ua.startsWith('mobile');
   let page;
-  let source = null;
   if (visit) {
-    source = force.source || pickW(r, ctx.sourceMix(time));
-    const landing = /^paid|campaign/.test(source) ? ctx.landing.paid : source.endsWith('ai') ? ctx.landing.ai : ctx.pageWeights;
-    page = force.page || pickW(r, landing);
-    const a = acquisition(r, source, ctx);
+    page = force.page || pickW(r, traits.landing);
+    const a = acquisition(r, source, ctx, domain, ua);
     push('enter', { source: a.enter, target: 'visible' });
     (a.utm || []).forEach(([k, v]) => push('utm', { source: k, target: v }));
     if (a.paid) push('paid', { source: a.paid[0], target: a.paid[1] });
@@ -528,7 +604,7 @@ function makeBundle(ctx, r, hourStart, domain, force = {}) {
   const seen = [];
   const keepGoing = mobile ? 0.76 : 0.83;
   // a glance: the first screen, then gone (most of the 'nothing' and 'consent-only' views)
-  const glance = chance(r, visit ? ctx.glance * (mobile ? 1.2 : 1) : ctx.glance * 0.4);
+  const glance = chance(r, visit ? Math.min(0.9, ctx.glance * traits.glance * (mobile ? 1.15 : 0.9)) : ctx.glance * 0.4);
   for (let i = 0; i < blocks.length; i += 1) {
     if (i >= 2 && (glance || !chance(r, keepGoing))) break;
     seen.push(blocks[i]);
@@ -547,7 +623,7 @@ function makeBundle(ctx, r, hourStart, domain, force = {}) {
   if (chance(r, 0.65)) push('cwv-cls', { value: sampleCwv(r, ctx, 'cls', { mobile }) });
 
   // content clicks: links in the blocks seen, the header, the footer when scrolled to the end
-  const sourceLift = { ai: 1.35, 'paid-ai': 1.1, email: 1.25, 'paid-search': 0.75, 'paid-social': 0.6, campaign: 0.6 }[source] || 1;
+  const sourceLift = traits.engage;
   const variantLift = variant && variant === exp.variants[exp.variants.length - 1] ? 1 + exp.lift : 1;
   let clicked = false;
   if (chance(r, Math.min(0.95, ctx.engagement * (mobile ? 0.85 : 1.1) * sourceLift * variantLift * (glance ? 0.1 : 1)))) {
@@ -570,10 +646,16 @@ function makeBundle(ctx, r, hourStart, domain, force = {}) {
     push('click', { source: `.${pick(r, interactive).name} button` }, between(r, 1500, 12000));
     clicked = true;
   }
-  // dead taps
-  if (seen.length && chance(r, ctx.deadClicks)) {
-    const b = pick(r, seen);
-    push('click', { source: `.${b.name} .${b.name}-${pick(r, ['card', 'image', 'text', 'item'])}` }, between(r, 1500, 15000));
+  // the phone menu, opened to see what is there and closed again
+  if (mobile && !glance && chance(r, 0.07)) {
+    push('click', { source: 'header button' }, between(r, 1500, 9000));
+    clicked = true;
+  }
+  // dead taps: mostly a picture that looks like a link (the hero image, a card image), and mostly on a phone
+  if (seen.length && chance(r, ctx.deadClicks * (mobile ? 1.4 : 0.6))) {
+    const pictures = seen.filter((b) => b.media);
+    const b = pictures.length && chance(r, 0.6) ? pick(r, pictures) : pick(r, seen);
+    push('click', { source: b.media && chance(r, 0.7) ? `.${b.name} picture` : `.${b.name} .${b.name}-${pick(r, ['card', 'text', 'item'])}` }, between(r, 1500, 15000));
     clicked = true;
   }
   const hot = ctx.scenario('dead-click-hotspot');
@@ -632,12 +714,10 @@ export function hourBundles(ctx, hourStart, domain) {
     const extra = poisson(r, lambda * share * broken.rate * k);
     for (let i = 0; i < extra; i += 1) out.push(makeBundle(ctx, r, hourStart, domain, { status: 404, from, missing: broken.missing }));
   }
-  const agents = ctx.scenario('agent-surge');
-  if (agents) {
-    const k = scenarioIntensity(agents, mid);
-    const extra = poisson(r, lambda * agents.share * k);
-    for (let i = 0; i < extra; i += 1) out.push(makeBundle(ctx, r, hourStart, domain, { agent: true }));
-  }
+  const surge = ctx.scenario('agent-surge');
+  const agentShare = (Number(ctx.agents) || 0) + (surge ? surge.share * scenarioIntensity(surge, mid) : 0);
+  const agents = poisson(r, lambda * agentShare);
+  for (let i = 0; i < agents; i += 1) out.push(makeBundle(ctx, r, hourStart, domain, { agent: true }));
   return out.sort((a, b) => (a.time < b.time ? -1 : 1));
 }
 
@@ -677,7 +757,7 @@ export function fakeFetch(profile = {}, { now } = {}) {
     const u = new URL(url);
     const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     const orgs = parts[0] === 'orgs';
-    const domain = orgs ? new URL(ctx.site).hostname : parts[1];
+    const domain = orgs ? new URL(ctx.site).hostname : parts[1]; // ctx.site is an origin (compileProfile)
     const rest = parts.slice(orgs ? 3 : 2).map(Number);
     if (!domain || rest.length < 2 || rest.some(Number.isNaN)) return { ok: false, status: 404, headers: new Map(), json: async () => ({}) };
     const [y, m, d = 1, h = 0] = rest;
@@ -851,18 +931,20 @@ export async function buildProfile({
 }
 
 /** A DA sheet (multi-sheet JSON with a `settings` or `site` tab) rather than a profile. */
-export const isSheet = (x) => !!x && typeof x === 'object' && (x[':type'] === 'multi-sheet' || Array.isArray(x.settings?.data) || Array.isArray(x.site?.data));
+export const isSheet = (x) => !!x && typeof x === 'object' && (x[':type'] === 'multi-sheet' || Array.isArray(x.settings?.data) || Array.isArray(x.site?.data)
+  // a single-sheet file with only the pages table
+  || (x[':type'] === 'sheet' && Array.isArray(x.data) && x.data.some((row) => row?.path)));
 
 /**
  * Turn what a user typed into a profile object:
- *   true | '1' | 'true' → {} (generic site); 'https://….json' → fetch it (profile or sheet);
+ *   true | '1' | 'true' | 'on' → {} (generic site); 'https://….json' → fetch it (profile or sheet);
  *   'https://…' → buildProfile; 'file.json' → read it (Node); an object → itself.
  *   A fake-data sheet (DA multi-sheet JSON) becomes a profile through profileFromSheet.
  *   `scenarios` ('ai-growth,cwv-regression' or an array) are added.
  */
 export async function resolveProfile(input, { scenarios, fetch: fetchImpl = globalThis.fetch, onProgress } = {}) {
   let profile;
-  if (input == null || input === true || input === '1' || input === 'true' || input === '') profile = {};
+  if (input == null || input === true || ['', '1', 'true', 'on', 'yes'].includes(String(input).toLowerCase())) profile = {};
   else if (typeof input === 'object') profile = { ...input };
   else if (/^https?:\/\/[^?#]+\.json([?#]|$)/i.test(input)) {
     const res = await fetchImpl(input);
@@ -877,7 +959,8 @@ export async function resolveProfile(input, { scenarios, fetch: fetchImpl = glob
   if (isSheet(profile)) profile = profileFromSheet(profile);
   const extra = typeof scenarios === 'string' ? scenarios.split(',').map((s) => s.trim()).filter(Boolean) : (scenarios || []);
   if (extra.length) profile.scenarios = [...(profile.scenarios || []), ...extra];
-  compileProfile(profile); // fail early on a bad scenario or cwv value
+  const { site } = compileProfile(profile); // fail early on a bad scenario or cwv value
+  if (profile.site) profile.site = site; // 'www.customer.com' → 'https://www.customer.com'
   return profile;
 }
 
@@ -896,7 +979,8 @@ export const FAKE_SHEET_PATH = '/optel/fake-data.json';
  * Tabs of the sheet, in order. `settings.data` is the switch the panels read:
  * auto (Optel when a domain key is known, else this sheet), fake, or optel.
  *   settings   key | value   data, note
- *   site       key | value   scalar profile fields (viewsPerDay, cwv, consent, ...) plus industry, audience
+ *   site       key | value   scalar profile fields (viewsPerDay, cwv, consent, ...) plus industry, audience;
+ *                            consent = none: no cookie banner; behaviour = JSON, per source (BEHAVIOUR)
  *   devices    key | share   mobile:ios, desktop:windows, ...
  *   sources    key | share   direct, search, paid-search, social, paid-social, ai, email, referral, internal
  *   referrers  key | share   who sends the referral visits (URL or host)
@@ -908,7 +992,7 @@ export const FAKE_SHEET_PATH = '/optel/fake-data.json';
  */
 export const SHEET_TABS = ['settings', 'site', 'devices', 'sources', 'referrers', 'languages', 'goals', 'scenarios', 'pages', 'links'];
 export const DATA_MODES = ['auto', 'fake', 'optel'];
-const SITE_KEYS = ['about', 'site', 'industry', 'audience', 'seed', 'viewsPerDay', 'weight', 'monthFactor', 'growth', 'timezoneOffset', 'entryShare', 'bots', 'engagement', 'glance', 'deadClicks', 'formRate', 'submitRate', 'errors', 'missingResources', 'cwv', 'consent', 'pageLanguage'];
+const SITE_KEYS = ['about', 'site', 'industry', 'audience', 'seed', 'viewsPerDay', 'weight', 'monthFactor', 'growth', 'timezoneOffset', 'entryShare', 'bots', 'agents', 'engagement', 'glance', 'behaviour', 'deadClicks', 'formRate', 'submitRate', 'errors', 'missingResources', 'cwv', 'consent', 'pageLanguage'];
 const MAPS = ['devices', 'sources', 'referrers', 'languages'];
 
 const cell = (v) => {
@@ -967,7 +1051,8 @@ export function sheetFromProfile(profile = {}, { data = 'auto', note } = {}) {
       { key: 'data', value: data },
       { key: 'note', value: note || 'SYNTHETIC DATA for optel-fake.js: not real traffic. data = auto (Optel when a domain key is known, else this sheet), fake or optel.' },
     ],
-    site: SITE_KEYS.filter((k) => p[k] !== undefined).map((k) => ({ key: k, value: cell(p[k]) })),
+    // `none` reads back as null (scalar): an empty cell would mean "use the default"
+    site: SITE_KEYS.filter((k) => p[k] !== undefined).map((k) => ({ key: k, value: p[k] === null ? 'none' : cell(p[k]) })),
     goals: (p.goals || []).map((g) => (typeof g === 'string' ? { path: g, weight: '', label: '' } : { path: g.path, weight: cell(g.weight), label: g.label || '' })),
     scenarios: (p.scenarios || []).map((s) => {
       const { name, from, to, ...options } = typeof s === 'string' ? { name: s } : s;
@@ -1037,14 +1122,16 @@ export function profileFromSheet(sheet) {
  * Give pages without blocks the blocks of their page: `read(path)` returns the page's HTML
  * (.plain.html, or the DA source) or null. Pages it cannot read borrow a sibling's blocks;
  * `nav` and `footer` fill the header and footer links when the sheet has none.
+ * Pages named in `first` are read before the others.
  */
 export async function fillPages(profile, {
-  read, origin = profile.site || 'https://www.example.com', maxPages = 40, onProgress,
+  read, origin = profile.site || 'https://www.example.com', maxPages = 40, first = [], onProgress,
 } = {}) {
   const out = { ...profile };
   const base = (() => { try { return new URL(origin).origin; } catch { return 'https://www.example.com'; } })();
   const pages = (profile.pages || []).map((pg) => ({ ...pg }));
-  const todo = pages.filter((pg) => !pg.blocks || !pg.blocks.length).slice(0, maxPages);
+  // `first`: paths that must be read whatever maxPages cuts off (the page a panel is open on)
+  const todo = pages.filter((pg) => !pg.blocks || !pg.blocks.length).sort((x, y) => first.includes(y.path) - first.includes(x.path)).slice(0, maxPages);
   let done = 0;
   await pool(todo, 6, async (pg) => {
     const html = await read(pg.path).catch(() => null);

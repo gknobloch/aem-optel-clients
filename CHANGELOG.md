@@ -17,13 +17,25 @@ change report shapes or classification results; read **Changed** before upgradin
   404s, bots, AI referrals and personal agents; seeded, so the same input gives the same
   bundles. Scenarios: `ai-growth`, `cwv-regression`, `dead-click-hotspot`, `broken-link`,
   `campaign`, `agent-surge`, `experiment`.
+- Each traffic source behaves in its own way (`BEHAVIOUR` in `optel-fake.js`): its share of
+  phones, how many glance and leave, how many click through, and where it lands. Paid social is
+  phones that leave, AI referrals are desktops that click through, direct starts on the homepage,
+  search lands deeper. The ratios are directional, after the cohort mix sized for a consumer
+  brand's homepage; the device mix over all visits stays the profile's. Change a source with
+  `profile.behaviour` (sheet: `site` tab, `behaviour`, JSON).
+- Email arrives as webmail or the Gmail app without a tag, or tagged without a referrer; most
+  search ads carry the click id alone; dead taps land mostly on pictures, on phones; a few
+  personal agents browse without a scenario (`profile.agents`).
+- `site` may be a bare host (`www.customer.com`); `consent: none` survives the sheet;
+  `OPTEL_FAKE=on|off` work as `?fake=on|off` do; a sheet with only a pages table is read.
 - `loadBundles({ fake })`, CLI `--fake [profile|url]`, `--scenario`, env `OPTEL_FAKE` and
   `OPTEL_FAKE_SCENARIO`: no key, no network. Bundles carry `fake: true`; CLI output has
   `meta.fake`, `meta.fakeNote` and `meta.scenarios`.
 - `site-merge/scripts/pull.js` takes `OPTEL_FAKE` or `OPTEL_FAKE_<ID>` instead of a key.
 - `homepage-cohorts/scripts/fake-rollout.js`: tags fake homepage bundles with the cohort rules,
   a 90/10 split and an optional lift, so `review.js` can be tried before a rollout. Refuses
-  bundles that are not fake.
+  bundles that are not fake. A goal that no click on the page can reach (a path-only goal) gets
+  no lift, and the summary says so.
 - Page Insights and Improve Impact take `?fake=on` or `?fake=<profile.json URL>` and
   `?scenario=`: synthetic telemetry in the Experience Workspace canvas without a domain key,
   with a banner, a fake-labelled summary and export, and no explorer link.

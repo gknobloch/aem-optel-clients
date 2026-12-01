@@ -113,11 +113,17 @@ exists, at `/optel/fake-data.json`.
   - `seed` [1]: change it for a different but stable random draw
   - `entryShare` [0.62]: views that start a visit
   - `bots` [0.08]
-  - `engagement` [0.38]: views with a content click
-  - `glance` [0.3]
+  - `engagement` [0.38]: views with a content click, on average
+  - `glance` [0.3]: landing views that see the first screen and leave, on average
+  - `behaviour` [empty]: sources already differ (paid social is phones that leave, AI referrals
+    are desktops that click through, direct starts on the homepage). Set it only when the user
+    describes a source differently, as JSON per source:
+    `{"email": {"mobile": 3, "glance": 0.8, "engage": 1.4}}` (`mobile`: odds of a phone;
+    `glance` and `engage`: times the average; `home`, `deep`, `goal`: landing weights)
+  - `agents` [0.004]: personal AI agents per human view
   - `formRate` [0.3] and `submitRate` [0.45]
   - `cwv` [`average`]: `good`, `average` or `poor`
-  - `consent` [`onetrust`]: the banner vendor, or `null` for none
+  - `consent` [`onetrust`]: the banner vendor, or `none` for no banner
   - `timezoneOffset` [0]: hours from UTC of most visitors
   - `pageLanguage` [`en`]
 - Scenarios:

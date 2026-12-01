@@ -42,16 +42,22 @@ const unit = (s) => {
   return (h >>> 0) / 4294967296;
 };
 
-// what a click must look like to reach a goal: the first literal word of its pattern
-const word = (re) => (String(re).match(/[a-z][a-z-]+/i) || ['contact'])[0].toLowerCase();
+// what a click must look like to reach a goal: a literal word of its pattern (regex escapes like \b are not words)
+const words = (re) => String(re).replace(/\\[a-z]/gi, ' ').match(/[a-z][a-z-]+/gi) || [];
 function goalEvent(goal, b) {
   const origin = new URL(b.url).origin;
   const t = (b.events.at(-1)?.timeDelta || 1000) + 1500;
-  if (goal?.checkpoint) return { checkpoint: goal.checkpoint, source: '.form', timeDelta: t };
-  if (goal?.click) return { checkpoint: 'click', source: '.cta a', target: `${origin}/${word(goal.click)}`, timeDelta: t };
-  if (goal?.path) return { checkpoint: 'click', source: '.cta a', target: `${origin}/${word(goal.path)}`, timeDelta: t };
-  return { checkpoint: 'click', source: '.cta a', target: `${origin}/contact`, timeDelta: t };
+  const click = (slug) => ({ checkpoint: 'click', source: '.cta a', target: `${origin}/${slug.toLowerCase()}`, timeDelta: t });
+  if (!goal) return [click('contact')];
+  return [
+    ...(goal.checkpoint ? [{ checkpoint: goal.checkpoint, source: '.form', timeDelta: t }] : []),
+    ...words(goal.click).map(click),
+    ...(goal.navigate ? [click('contact')] : []),
+  ];
 }
+// the first of those events that goalHit accepts on this view, or null: a goal that is only a
+// path is the page viewed, which no click on the homepage reaches
+const reach = (goal, b) => goalEvent(goal, b).find((e) => goalHit(o, goal, { ...b, events: [...b.events, e] })) || null;
 
 const agentRules = agentRuleIds(rules);
 const views = new Set(cohortViews(o, bundles, (b) => agentRules.has(ruleOf(o, rules, b).rule)).filter((b) => paths.has(o.pathOf(b))));
@@ -75,14 +81,22 @@ for (const [id, list] of byRule) {
   const target = Math.min(1, Math.max(base, 0.05) * (1 + lift));
   const add = lift > 0 && base < 1 ? Math.max(0, (target - base) / (1 - base)) : 0;
   const drop = lift < 0 ? Math.min(1, -lift) : 0;
+  // can a click on this page reach the goal at all? (asked of a view that has not reached it)
+  const probe = list.find(({ b }) => !goalHit(o, goal, b));
+  const noLift = lift > 0 && !!probe && !reach(goal, probe.b);
   for (const { b, arm } of list) {
     if (arm !== 'challenger-1') continue;
     const u = unit(`${b.id}|${b.time}|goal`);
     const hit = goalHit(o, goal, b);
-    if (!hit && u < add) b.events.push(goalEvent(goal, b));
+    const e = !hit && u < add && !noLift ? reach(goal, b) : null;
+    if (e) b.events.push(e);
     if (hit && u < drop && goal?.click) b.events = b.events.filter((e) => !(e.checkpoint === 'click' && new RegExp(goal.click, 'i').test(`${e.source || ''} ${e.target || ''}`)));
   }
-  summary.push({ rule: id, views: list.length, baseGoalRate: Number(base.toFixed(3)), lift });
+  // say so when the lift asked for could not be given: the review would show none
+  if (noLift) process.stderr.write(`fake rollout: no lift for ${id}: its goal ${JSON.stringify(goal)} cannot be reached by a click on this page (a path goal is the page viewed)\n`);
+  summary.push({
+    rule: id, views: list.length, baseGoalRate: Number(base.toFixed(3)), lift: noLift ? 0 : lift, ...(noLift ? { liftAsked: lift, note: 'goal not reachable by a click on this page: no lift applied' } : {}),
+  });
 }
 
 fs.writeFileSync(args.out, `${bundles.map((b) => JSON.stringify(b)).join('\n')}\n`);
