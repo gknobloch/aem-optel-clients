@@ -10,6 +10,28 @@ change report shapes or classification results; read **Changed** before upgradin
 
 ## [Unreleased]
 
+### The brand's own app
+- `appHandoverReport()` (`--report app`): the website and the brand's own app. `fromApp`: visits
+  from its deep links that fell back to the website (no app on that device, mostly computers) and,
+  with `app.packages` / `--app-package`, its Android hand-offs; devices, landing pages and the
+  activity ladder against all visits. `banner`: views where the open-in-app banner was seen (a
+  floor), share of phone views, tap rate by section. `toApp`: clicks to an app link or an app
+  store. `urlMarkers`: URLs that say "in the app". Optel sees the website only; the report says so.
+- `RULES.appLinks` (Branch `*.app.link`, Firebase `*.page.link`, AppsFlyer `onelink.me`, Adjust,
+  Airship), `RULES.appStores`, `RULES.appBanner`.
+- `homepage-cohorts`: the `app` condition (`true | 'link' | 'app'`) and `rules.app`
+  (`{ links, packages }`), in the browser and in `size.js` / `review.js`; `appOf()`. A rule on
+  `app` is a link signal in the Sankey. `references/rules.md` item 11 rewritten: measure the three
+  places first, then two example rules and the hand-off as a goal.
+- `optel-fake.js`: scenario `app` (deep-link visits, mostly desktops that leave; Android
+  hand-offs; the banner on phones and its taps; store clicks).
+
+### Changed
+- `classifyReferrer()`: a deep-link host is `type: 'app'` with a vendor (`branch`, `firebase`,
+  `appsflyer`, `adjust`), not `other`. `classifyAcquisition()`: a visit from one is
+  `owned:app-link:<vendor>`, not `earned:referral` (the brand made the link). An unknown Android
+  app is still a referral.
+
 ### Fake data when there is none
 - `optel-fake.js`: synthetic bundles in the bundler's shape, from a profile of the site
   (`node optel-fake.js profile --site <url>` reads query-index.json or sitemap.xml and each

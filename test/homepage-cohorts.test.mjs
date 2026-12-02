@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as optel from '../optel-client.js';
 import {
-  matchRule, matches, sourceOf, intentFrom, refHostOf, SIGNALS, agentOf, consentOf, relationshipOf,
+  matchRule, matches, sourceOf, intentFrom, refHostOf, appOf, SIGNALS, agentOf, consentOf, relationshipOf,
 } from '../skills/homepage-cohorts/engine/cohorts.js';
 import {
   signalsFromBundle, goalHit, entryOf, ruleOf, assumesFirstVisit,
@@ -587,4 +587,22 @@ test('Osano keeps no time: a stored choice on a page entered from elsewhere pred
     globalThis.window = saved.window;
     globalThis.document = saved.document;
   }
+});
+
+test('the brand\'s own app: deep links and hand-offs as a rule condition', () => {
+  assert.equal(String(SIGNALS.appLinks), String(optel.RULES.appLinks)); // same hosts as optel-client.js
+  assert.equal(appOf('https://brand.app.link/abc'), 'link');
+  assert.equal(appOf('https://www.google.com/'), null);
+  assert.equal(appOf('android-app://com.brand.app/'), null);
+  const r = { app: { packages: ['com.brand.app'], links: ['brand.app.link'] } };
+  assert.equal(appOf('android-app://com.brand.app/', r), 'app');
+  assert.equal(appOf('https://other.app.link/x', r), null);
+  const s = (app, device = 'desktop') => ({ app, device, memory: {}, utm: {}, paid: [], refHost: '', source: 'other' });
+  assert.equal(matches({ app: 'link', device: 'desktop' }, s('link'), r), true);
+  assert.equal(matches({ app: true }, s('app', 'mobile'), r), true);
+  assert.equal(matches({ app: true }, s(null), r), false);
+  assert.equal(matches({ app: false }, s(null), r), true);
+  // offline: a bundle from the brand's deep link gets the same signal
+  const b = { id: 'x', url: 'https://www.example.com/', userAgent: 'desktop:windows', weight: 100, time: '2026-11-20T10:00:00.000Z', events: [{ checkpoint: 'enter', source: 'https://brand.app.link/abc' }] };
+  assert.equal(signalsFromBundle(optel, {}, b).app, 'link');
 });

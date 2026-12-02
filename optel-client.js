@@ -86,7 +86,7 @@
  *   §6 Reports (ready-made, JSON-friendly)    summary, topPages, trafficSources, clickReport, cwvReport, errorReport,
  *                                             formReport, mediaReach, flows, paths, assists, experimentReport, checkpointReport
  *   §6b Use-case reports                      activityReport, aiReferralReport, redirectReport, deadClickReport,
- *                                             segmentProfile, personalAgentReport, pageInsights, comparePeriods
+ *                                             segmentProfile, personalAgentReport, appHandoverReport, pageInsights, comparePeriods
  *   §7 CLI
  *
  * Classification rules follow @adobe/rum-distiller (the library behind the Optel
@@ -715,6 +715,15 @@ export const RULES = {
   /* a private network: a company's internal tools (ERP, service portal, intranet) linking to the
      site. A real audience for B2B sites (shipment tracking from an ERP), so earned, not dev. */
   intranet: /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$|\.(local|internal|intranet|corp|lan|home\.arpa)$/i,
+  /* deep-link hosts: links a brand makes to open its own app (Branch, Firebase Dynamic Links, AppsFlyer
+     OneLink, Adjust, Airship). Without the app (on a computer, or not installed) they fall back to the
+     website, which then sees the link host as the referrer. A visit from one is the brand's own link. */
+  appLinks: /(^|\.)(app\.link|test-app\.link|page\.link|onelink\.me|adj\.st|go\.link|smart\.link|urbanairship\.com)$/i,
+  /* app stores, as a click target: the visitor left the website for the app */
+  appStores: /(^|\.)(apps\.apple\.com|itunes\.apple\.com|play\.google\.com|appgallery\.huawei\.com|galaxystore\.samsung\.com)$/i,
+  /* the website's own "open in the app" banner (Branch Journeys, smart banners, a site's own block),
+     as seen in viewblock / viewmedia / click selectors */
+  appBanner: /branch|smart-?banner|app-?banner|download-?(the-?)?app|get-?the-?app|open-?in-?app|app-?promo/i,
   /* in-app referrers ('android-app://com.facebook.katana/') → a host the rules understand */
   androidApps: {
     'com.google.android.gm': 'mail.google.com',
@@ -739,7 +748,7 @@ const VENDORS = [
   [/tiktok|ttclid/i, 'tiktok'], [/youtube|youtu\.be|^yt$/i, 'youtube'], [/linkedin|lnkd/i, 'linkedin'], [/twitter|(^|\.)x\.com|(^|\.)t\.co$/i, 'x'],
   [/snapchat|^snap$/i, 'snapchat'], [/pinterest/i, 'pinterest'], [/reddit/i, 'reddit'], [/spotify/i, 'spotify'], [/criteo/i, 'criteo'],
   [/taboola/i, 'taboola'], [/outbrain/i, 'outbrain'], [/yahoo/i, 'yahoo'], [/duckduckgo/i, 'duckduckgo'], [/yandex/i, 'yandex'],
-  [/baidu/i, 'baidu'], [/^ttd$|thetrade|tradedesk|adsrvr/i, 'tradedesk'], [/amazon/i, 'amazon'], [/marketo/i, 'marketo'], [/mailchimp/i, 'mailchimp'], [/marketingusercontent|mkt\.dynamics/i, 'dynamics'], [/whatsapp/i, 'whatsapp'],
+  [/baidu/i, 'baidu'], [/(^|\.)(test-)?app\.link$/i, 'branch'], [/(^|\.)page\.link$/i, 'firebase'], [/(^|\.)onelink\.me$/i, 'appsflyer'], [/(^|\.)(adj\.st|go\.link)$/i, 'adjust'], [/^ttd$|thetrade|tradedesk|adsrvr/i, 'tradedesk'], [/amazon/i, 'amazon'], [/marketo/i, 'marketo'], [/mailchimp/i, 'mailchimp'], [/marketingusercontent|mkt\.dynamics/i, 'dynamics'], [/whatsapp/i, 'whatsapp'],
 ];
 /** Best-guess vendor name for a host, utm value or network name ('google', 'facebook', 'chatgpt', ...), or ''. */
 export const vendorOf = (s) => (VENDORS.find(([re]) => re.test(s || '')) || [])[1] || '';
@@ -755,6 +764,8 @@ function hostFrom(source) {
  * What kind of place a referrer URL is.
  * @param {string} url       the `enter` event source
  * @param {string} [siteHost] the site's own host, to spot internal referrers
+ * `app`: a deep-link host (RULES.appLinks: the brand's own app link opened without the app), or an
+ * Android app the rules do not know.
  * @returns {{ type: 'direct'|'internal'|'search'|'social'|'ai'|'email'|'messaging'|'dev'|'intranet'|'ad'|'app'|'other', vendor: string, host: string }}
  */
 export function classifyReferrer(url, siteHost = '') {
@@ -764,6 +775,7 @@ export function classifyReferrer(url, siteHost = '') {
   // same registrable domain = the brand's own property (SSO login, shop subdomain, another market site)
   if (siteHost && registrableDomain(host) === registrableDomain(siteHost)) return { type: 'internal', vendor: '', host };
   const vendor = vendorOf(host);
+  if (RULES.appLinks.test(host)) return { type: 'app', vendor, host };
   if (RULES.ai.test(host)) return { type: 'ai', vendor, host };
   if (RULES.adReferrer.test(host)) return { type: 'ad', vendor, host };
   if (RULES.email.test(host)) return { type: 'email', vendor, host };
@@ -854,13 +866,15 @@ export function classifyAcquisition(b, { siteHost = hostOf(b) } = {}) {
     if (RULES.paidMedium.test(medium) || RULES.paidMedium.test(src)) return make('paid', ch, vendor);
     if (RULES.ownedMedium.test(medium) || RULES.ownedMedium.test(src)) return make('owned', ch || 'web', vendor);
     if (ref.type === 'internal') return make('owned', 'internal', ref.host);
-    const fallback = { direct: 'campaign', other: 'referral', app: 'referral' }[ref.type] || ref.type;
+    const fallback = { direct: 'campaign', other: 'referral', app: ref.vendor ? 'app-link' : 'referral' }[ref.type] || ref.type;
     return make('earned', tagChannel(medium) || fallback, vendor);
   }
   if (emailEvent) return make('owned', 'email', emailEvent.source);
   if (ref.type === 'internal') return make('owned', 'internal', ref.host);
   if (ref.type === 'dev') return make('owned', 'dev', ref.host);
   if (ref.type === 'ad') return make('paid', 'display', ref.vendor || ref.host);
+  // the brand's own app link, opened where the app is not (a computer, a phone without the app)
+  if (ref.type === 'app' && ref.vendor) return make('owned', 'app-link', ref.vendor);
   if (ref.type === 'direct') return make('earned', 'direct', '');
   if (ref.type === 'email') return make('owned', 'email', ref.vendor);
   return make('earned', ref.type === 'other' || ref.type === 'app' ? 'referral' : ref.type, ref.vendor || ref.host);
@@ -1815,6 +1829,131 @@ export function personalAgentReport(bundles, { top = 15 } = {}) {
   };
 }
 
+/* the brand's own app, as the website sees it: its link hosts and Android package names */
+function appMatchers({ links = RULES.appLinks, packages = [], stores = RULES.appStores, banner = RULES.appBanner } = {}) {
+  const rx = (v) => (v instanceof RegExp ? v : new RegExp(v, 'i'));
+  const pk = new Set([].concat(packages).map((x) => String(x).toLowerCase()));
+  const linkRe = rx(links);
+  const hostOfUrl = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
+  return {
+    banner: rx(banner),
+    /* how this visit came from the app: 'link' (a deep link fell back to the web) | 'app' (the app's own webview or browser hand-off) | null */
+    fromApp(b) {
+      const ref = referrerOf(b) || '';
+      const pkg = /^android-app:\/\/([^/]+)/i.exec(ref);
+      if (pkg) return pk.has(pkg[1].toLowerCase()) ? 'app' : null;
+      return linkRe.test(hostOfUrl(ref)) ? 'link' : null;
+    },
+    /* where a click left for the app: 'link' | 'store' | null */
+    toApp(e) {
+      const h = hostOfUrl(e.target || '');
+      if (!h) return null;
+      if (linkRe.test(h)) return 'link';
+      return rx(stores).test(h) ? 'store' : null;
+    },
+  };
+}
+/* URL parameters that say "inside the app" (?inapp=1, ?source=app, ?webview=true) */
+const APP_WORD = /(^|[^a-z])(app|inapp|in-app|webview|native)([^a-z]|$)/i;
+
+/**
+ * The website and the brand's own app: who the website hands to the app, and who comes back.
+ * Optel sees only the web side, so every number here is about the website.
+ *
+ *   fromApp   visits that came from the app: its deep links falling back to the web (no app on
+ *             that device: mostly computers), and, with `packages`, the app's own Android hand-offs.
+ *             Devices, landing pages, the activity ladder against all visits.
+ *   banner    views where the "open in the app" banner came into view, and how many tapped it
+ *             (a floor: only where the enhancer saw the banner's block or picture).
+ *   toApp     views with a click to an app link or an app store, by kind and by page.
+ *   urlMarkers views whose URL says "in the app" (?inapp=1, ?webview=…): the app's own webviews.
+ *             Zero is an answer too: the app does not show the website inside itself, or does not tag it.
+ *
+ * @param {object} [o]
+ * @param {object} [o.app]  { links: RegExp (default RULES.appLinks), packages: ['com.brand.app'],
+ *                           stores: RegExp, banner: RegExp } — name the brand's own link host
+ *                           (/^brand\.app\.link$/) when other apps' links also arrive
+ * @param {(b) => string} [o.sectionOf]  how pages are grouped (default: first path segment)
+ */
+export function appHandoverReport(bundles, { app = {}, top = 15, sectionOf = (b) => `/${pathOf(b).split('/').filter(Boolean)[0] || ''}` } = {}) {
+  const m = appMatchers(app);
+  const views = realViews(bundles);
+  const visits = views.filter(isVisit);
+  const total = weightOf(views);
+  const totalVisits = weightOf(visits);
+  const phones = views.filter((b) => device(b) === 'mobile');
+
+  const from = visits.filter((b) => m.fromApp(b));
+  const fromW = weightOf(from);
+  const allLadder = ladder(visits);
+  const fromLadder = ladder(from);
+
+  const seen = (b) => events(b, ['viewblock', 'viewmedia']).some((e) => m.banner.test(e.source || ''));
+  const tapped = (b) => events(b, 'click').some((e) => m.banner.test(e.source || ''));
+  const shown = views.filter(seen);
+  const tappedBanner = views.filter(tapped);
+
+  const handoff = (b) => events(b, 'click').map((e) => m.toApp(e)).find(Boolean) || null;
+  const out = views.filter(handoff);
+  const target = (b) => { const e = events(b, 'click').find((x) => m.toApp(x)); return String(e.target).replace(/[?#].*$/, ''); };
+
+  const marked = views.filter((b) => { try { return [...new URL(b.url).searchParams].some(([k, v]) => APP_WORD.test(k) || APP_WORD.test(v)); } catch { return false; } });
+  const param = (b) => { try { const [k, v] = [...new URL(b.url).searchParams].find(([x, y]) => APP_WORD.test(x) || APP_WORD.test(y)); return `${k}=${String(v).slice(0, 30)}`; } catch { return '?'; } };
+
+  const deviceShare = (g, d) => ratio(weightOf(g.filter((b) => device(b) === d)), weightOf(g));
+  return {
+    views: total,
+    visits: totalVisits,
+    fromApp: {
+      visits: fromW,
+      bundles: from.length,
+      lowSample: from.length < LOW_SAMPLE,
+      share: ratio(fromW, totalVisits),
+      kinds: groupBy(from, (b) => m.fromApp(b), { total: fromW }),
+      // a deep link opened on a computer cannot open the app: the website is all the visitor gets
+      desktopShare: deviceShare(from, 'desktop'),
+      devices: groupBy(from, device, { total: fromW }),
+      sources: groupBy(from, (b) => hostFrom(referrerOf(b)) || referrerOf(b), { top, total: fromW }),
+      landing: groupBy(from, pathOf, { top, total: fromW, metrics: { didNothing: (g) => ladder(g).nothing } }),
+      ladder: fromLadder,
+      didNothing: fromLadder.nothing,
+      didNothingAll: allLadder.nothing,
+      vsAll: compareProportions(
+        visits.filter((b) => activityOf(b) === 'nothing').length, visits.length,
+        from.filter((b) => activityOf(b) === 'nothing').length, from.length,
+      ),
+      weekly: timeSeries(from, { by: 'week' }),
+    },
+    banner: {
+      shown: weightOf(shown),
+      bundles: shown.length,
+      lowSample: shown.length < LOW_SAMPLE,
+      shareOfViews: ratio(weightOf(shown), total),
+      shareOfPhoneViews: ratio(weightOf(shown.filter((b) => device(b) === 'mobile')), weightOf(phones)),
+      tapped: weightOf(tappedBanner),
+      tapRate: ratio(weightOf(tappedBanner), weightOf(shown)),
+      sections: groupBy(shown, sectionOf, { top, total: weightOf(shown), metrics: { tapRate: (g) => ratio(weightOf(g.filter(tapped)), weightOf(g)) } }),
+      seenAs: groupBy(shown, (b) => events(b, ['viewblock', 'viewmedia']).find((e) => m.banner.test(e.source || '')).source, { top: 5 }),
+    },
+    toApp: {
+      views: weightOf(out),
+      bundles: out.length,
+      lowSample: out.length < LOW_SAMPLE,
+      shareOfViews: ratio(weightOf(out), total),
+      kinds: groupBy(out, handoff, { total: weightOf(out) }),
+      targets: groupBy(out, target, { top, total: weightOf(out) }),
+      from: groupBy(out, pathOf, { top, total: weightOf(out) }),
+      devices: groupBy(out, device, { total: weightOf(out) }),
+    },
+    urlMarkers: {
+      views: weightOf(marked),
+      shareOfViews: ratio(weightOf(marked), total),
+      params: groupBy(marked, param, { top }),
+    },
+    note: 'Optel sees the website only: what happens inside the app is in the app\'s own analytics. Banner numbers are a floor (views where the banner\'s block or picture was seen). fromApp counts deep links that fell back to the web and, with app.packages, the app\'s Android hand-offs; iOS hand-offs arrive without a referrer and count as direct unless the app tags them.',
+  };
+}
+
 /**
  * Everything about one page in one call: views and visits, how people arrived,
  * the activity ladder, clicks (consent and dead taps separated), reach (viewblock
@@ -1912,6 +2051,8 @@ Reports
   dead-clicks        (dead taps per component and page, repeat taps)
   segments           (behaviour per user agent for bot / agent hunting; --by)
   agents             (personal AI agents: ChatGPT, Claude, Google, Manus, Meta; views, pages, clicks)
+  app                (the brand's own app: visits from its deep links, the open-in-app banner, clicks to
+                     the app or the stores; --app-links <regex> for the brand's link host, --app-package a,b)
   page               (everything about one page; needs --path)
   compare            (with --vs previous: key rates against the previous period of equal length)
   sample             (first 3 bundles, raw: check the data shape)
@@ -2070,6 +2211,13 @@ async function cli(argv) {
       'dead-clicks': () => deadClickReport(bundles, o),
       segments: () => segmentProfile(bundles, { ...o, ...(byKey ? { by: byKey } : {}) }),
       agents: () => personalAgentReport(bundles, o),
+      app: () => appHandoverReport(bundles, {
+        ...o,
+        app: {
+          ...(args['app-links'] ? { links: new RegExp(args['app-links'], 'i') } : {}),
+          ...(args['app-package'] ? { packages: String(args['app-package']).split(',').map((x) => x.trim()).filter(Boolean) } : {}),
+        },
+      }),
       page: () => { if (!args.path) throw new Error('--report page needs --path'); return pageInsights(bundles, args.path, o); },
       compare: async () => {
         if (args.vs !== 'previous') throw new Error('--report compare needs --vs previous');

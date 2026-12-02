@@ -12,6 +12,7 @@
 | `memory` | `storeKey`, `sessionGapMs`, `requireConsent`, `signIn` (CSS selector of sign-in controls) |
 | `experiences` | `{ id: { label, sub } }`: what each experience is (Sankey, review, video, demo panel) |
 | `sources` | named entry sources for the Sankey: `{ id, label, referrer: [hosts] }` |
+| `app` | the brand's own app, for the `app` condition: `{ links: ['brand.app.link'], packages: ['com.brand.app'] }`. `links` narrows deep links to the brand's own (default: any deep-link host); `packages` are the app's Android ids, so its hand-offs count as the app |
 | `rules` | ordered; first match wins (below) |
 | `scenarios` | demo panel visitors: `[label, urlParams, memory?]` |
 | `pocPath` | the cohort page, default `/new` |
@@ -40,6 +41,7 @@ A rule:
 | `utm` | `{ medium: '^(paid|cpc)$', any: 'spring' }` | regex per tag; `any` = campaign, content or term |
 | `paid` | `true`, `['google', 'openai']` | ad click ids on the URL (gclid, fbclid, msclkid, oppref, ...) |
 | `device` | `'mobile'` | user agent, `userAgentData.mobile`, or width < 600 px |
+| `app` | `true`, `'link'`, `'app'`, `false` | came from the brand's own app. `link`: its deep link (`*.app.link`, `*.page.link`, `onelink.me`, ...) fell back to the website because the app is not on that device, mostly a computer. `app`: the app handed over, an Android referrer in `app.packages`. iOS hand-offs carry no referrer: tag them in the app and use `utm` |
 | `agent` | `true`, `['chatgpt-agent', 'claude-agent']` | a personal AI agent is browsing: `chatgpt-agent claude-agent google-agent manus-user meta-agent` (Optel's `bot:ai:<name>`). From the user agent, or from the CDN for ChatGPT and Meta (`install.md` §8) |
 | `signedIn` | `true` | memory: this browser clicked a `memory.signIn` control |
 | `visits` | `{ min: 2 }`, `{ max: 1 }` | memory: visits including this one |
@@ -177,14 +179,42 @@ and fills forms to finish that person's task. It is not a crawler and not a refe
    app, not your own app) are mapped to the app's site by `refHostOf()`, so write
    `referrer: ['facebook.com']`, not the package name. Look at the raw `enter` sources before
    naming a referrer after a guess.
-11. **The site's own app** shows up three ways. App → web: the app tags its links
-   (`utm_medium=<app name>` or `utm_source`) or opens them through a deep-link host
-   (`*.app.link`, `*.page.link`); count both (`--report checkpoint:utm`, raw `enter` sources)
-   before writing an app rule. Web → app: clicks to the app stores or the site's `/apps` page,
-   a goal for a rule that promotes the app. And the opportunity: phone views whose clicks go to
-   sign-in, bill pay or the account dashboard are the tasks an account app does better; their
-   share sizes an app prompt on the customer experience on phones. Present it as a proposal
-   with that number until the holdout has measured it.
+11. **The site's own app.** The website meets the app in three places, and `--report app`
+   (`aem-optel` skill) measures all three before any rule is written:
+   - **App to web.** The brand's deep links (in emails, ads, the app's share button) open the
+     app where it is installed and fall back to the website where it is not. On a computer the
+     app can never open, so these visits are mostly desktop, often land on the homepage, and
+     many do nothing: the link promised something the homepage does not show. `fromApp`
+     gives the share, `desktopShare`, the landing pages and `didNothing` against all visits.
+     The app's own hand-offs (help, account, pages the app does not have) arrive on Android
+     as `android-app://<package>/`; pass `--app-package` to count them.
+   - **Web to app.** The "open in the app" banner (`banner`: views where it was seen, a floor,
+     and its tap rate by section) and clicks to the app link or the stores (`toApp`).
+   - **Inside the app.** Pages shown in the app's webview are tagged in the URL if at all
+     (`urlMarkers`). Zero is an answer: the app does not show the website, or does not say so.
+
+   Two rules follow from it, written with the `app` condition:
+
+   ```js
+   app: { links: ['brand.app.link'], packages: ['com.brand.app'] },
+   rules: [
+     // the link promised something; on a computer the website is all they get: show it
+     { id: 'app-link-desktop', label: 'Sent by the app link, on a computer', experience: 'app-link',
+       when: { app: 'link', device: 'desktop' }, goal: { navigate: true } },
+     // already app users: skip the app prompt, finish the task they came for
+     { id: 'from-the-app', label: 'Handed over by the app', experience: 'app-user',
+       when: { app: 'app' }, goal: { navigate: true } },
+   ]
+   ```
+
+   A rule that promotes the app takes the hand-off as its goal:
+   `goal: { click: 'app\\.link|apps\\.apple\\.com|play\\.google\\.com' }`, after a moment
+   that earns it (just registered, just ordered), not on every phone view. Phone views whose
+   clicks go to sign-in, bill pay or the account dashboard are the tasks an account app does
+   better; their share sizes such a prompt. Present it as a proposal with that number until
+   the holdout has measured it. Coming from the app is also strong evidence for `relationship`
+   (the visitor is a customer). Optel sees only the website: what happens in the app is in the
+   app's own analytics.
 
 ## Privacy
 

@@ -3,7 +3,7 @@
  * evaluate goals, name entry sources. `o` is optel-client.js (Node or browser).
  */
 import {
-  matchRule, sourceOf, intentFrom, refHostOf,
+  matchRule, sourceOf, intentFrom, refHostOf, appOf,
 } from '../engine/cohorts.js';
 
 const rx = (s) => new RegExp(s, 'i');
@@ -49,6 +49,7 @@ export function signalsFromBundle(o, rules, b, { modelled = true } = {}) {
     source: visit ? sourceOf(refHost, siteHost, utm, paid) : 'internal',
     utm,
     paid,
+    app: visit ? appOf(ref, rules) : null,
     device: o.device(b) === 'mobile' ? 'mobile' : 'desktop',
     // Optel files personal agents under bots (bot:ai:<name>); cohortViews() keeps them
     agent: o.personalAgentOf(b),
@@ -132,6 +133,8 @@ export function signalOf(rule) {
   if (!rule) return 'none';
   const keys = JSON.stringify(rule.when || {});
   if (/"agent"/.test(keys)) return 'agent';
+  // the app's deep link is in the referrer: a link signal, even with a device beside it
+  if (/"app"/.test(keys)) return 'link';
   if (/"device"/.test(keys)) return 'device';
   if (/"signedIn"|"visits"|"interest"/.test(keys)) return 'memory';
   return 'link';

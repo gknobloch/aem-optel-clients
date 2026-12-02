@@ -42,6 +42,9 @@ export const SIGNALS = {
     'jp.naver.line.android': 'line.me',
     'com.openai.chatgpt': 'chatgpt.com',
   },
+  // deep-link hosts: the brand's own app link opened where the app is not (a computer, a phone
+  // without the app), so it falls back to the website. Same as RULES.appLinks in optel-client.js.
+  appLinks: /(^|\.)(app\.link|test-app\.link|page\.link|onelink\.me|adj\.st|go\.link|smart\.link|urbanairship\.com)$/i,
   bot: /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|prerender|preview/i,
   // personal AI agents (an assistant browsing for one person), named as in Optel's bot:ai:<name>.
   // Claude, Google and Manus say so in the user agent. ChatGPT and Meta browse with an ordinary
@@ -76,6 +79,23 @@ export function refHostOf(url) {
     return /\.[a-z]{2,}$/.test(pkg) && !/^(com|org|net|io)\./.test(pkg) ? pkg : '';
   }
   try { return new URL(url).hostname.toLowerCase().replace(/^(www|m)\./, ''); } catch (e) { return ''; }
+}
+
+/**
+ * How this view came from the brand's own app: 'link' (its deep link fell back to the website),
+ * 'app' (the app handed over: an Android referrer named in `rules.app.packages`), or null.
+ * `rules.app.links` (host suffixes, e.g. ['brand.app.link']) narrows 'link' to the brand's own
+ * links when other apps' deep links also arrive.
+ */
+export function appOf(referrer, rules = {}) {
+  if (!referrer) return null;
+  const pkg = /^android-app:\/\/([^/]+)/i.exec(referrer);
+  if (pkg) return arr(rules.app?.packages).map((x) => String(x).toLowerCase()).includes(pkg[1].toLowerCase()) ? 'app' : null;
+  let host = '';
+  try { host = new URL(referrer).hostname.toLowerCase(); } catch (e) { return null; }
+  const own = arr(rules.app?.links);
+  if (own.length) return own.some((h) => host === h || host.endsWith(`.${h}`)) ? 'link' : null;
+  return SIGNALS.appLinks.test(host) ? 'link' : null;
 }
 
 /* same site: the host itself or a sibling under the same base
@@ -182,6 +202,9 @@ export function topInterest(memory = {}) {
  *        regex strings (case-insensitive); any = campaign|content|term
  *   paid: true | false | ['google', 'facebook', ...]
  *   device: 'mobile' | 'desktop'
+ *   app: true | false | 'link' | 'app'  came from the brand's own app: its deep link fell back to
+ *                                     the website ('link': mostly computers, where the app cannot
+ *                                     open) or the app handed over ('app', rules.app.packages)
  *   agent: true | ['chatgpt-agent', ...]  a personal AI agent is browsing (any, or one of)
  *   partner: true | false             a site signal: scripts.js sets signals.partner and passes
  *                                     `signals` to runCohorts (e.g. a referral code it looked up)
@@ -211,6 +234,7 @@ export function matches(when, s, rules = {}) {
         : rx(re).test(s.utm[f] || '')));
       case 'paid': return paidMatches(v, s);
       case 'device': return s.device === v;
+      case 'app': return v === true ? !!s.app : v === false ? !s.app : arr(v).includes(s.app);
       case 'partner': return !!s.partner === v;
       case 'agent': return v === true ? !!s.agent : v === false ? !s.agent : arr(v).includes(s.agent);
       case 'signedIn': return !!s.memory.signedIn === v;
@@ -405,6 +429,7 @@ export function signalsFor(rules, href, referrer = '', memory = {}) {
     source,
     utm,
     paid,
+    app: appOf(ref, rules),
     device: mobile ? 'mobile' : 'desktop',
     agent,
     // an agent's browser is automated too; it is an agent first

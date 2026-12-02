@@ -73,6 +73,7 @@ Output is JSON on stdout (`{ meta, data }`), progress on stderr. Pipe to `jq` or
 | Dead taps per component and page, repeat ("rage") taps | `--report dead-clicks` |
 | Bot / AI-agent hunting: behaviour per user agent | `--report segments [--by ua\|os]` |
 | Personal AI agents (ChatGPT, Claude, Google, Manus, Meta): views, pages, clicks, weekly | `--report agents` |
+| The brand's own app: visits from its deep links, the open-in-app banner, clicks to the app or the stores | `--report app [--app-links <regex>] [--app-package a,b]` |
 | Everything about one page (redesign brief, landing-page review) | `--path / --report page` |
 | This period vs the one before, with significance | `--report compare --vs previous` |
 | See the raw data shape | `--report sample` |
@@ -308,6 +309,17 @@ for every other report. Tracking started in late 2026 and the bundler drops part
 traffic, so volumes are a floor and most sites have a handful of bundles: say so, and do not
 quote a rate when `lowSample` is true. A person who clicked a link in an AI answer is not an
 agent; that is `--report ai`.
+
+**The brand's own app.** `--report app` → three things, all seen from the website:
+`fromApp` (deep links such as `brand.app.link` that fell back to the website, mostly on computers
+where the app cannot open: share, `desktopShare`, landing pages, `didNothing` against all visits,
+and with `--app-package com.brand.app` the app's Android hand-offs), `banner` (views where the
+open-in-app banner was seen, a floor, its share of phone views and its tap rate by section) and
+`toApp` (clicks to the app link or the stores, by page). `urlMarkers` counts URLs that say "in
+the app" (`?inapp=1`): zero means the app does not show the site in a webview, or does not tag
+it. Deep links are `owned:app-link:<vendor>` in `sources`. Pass `--app-links '^brand\.app\.link$'`
+when other apps' deep links also arrive. iOS hand-offs carry no referrer and count as direct
+unless the app tags them. The app's own screens are not in Optel: say so.
 
 **Homepage / landing page brief.** `--path / --report page` → views, entry share, channels,
 activity overall and by channel, clicks (consent and dead separated), reach (viewblock on EDS,

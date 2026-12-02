@@ -496,3 +496,49 @@ test('personal AI agents: named, still bots, and reported on their own', () => {
   assert.deepEqual(r.agents.map((a) => [a.key, a.label, a.views, a.clickRate]), [['chatgpt-agent', 'ChatGPT agent', 200, 0.5], ['claude-agent', 'Claude agent', 100, 0]]);
   assert.equal(r.pages[0].key, '/');
 });
+
+test('the brand\'s own app: deep links, the open-in-app banner, hand-offs', () => {
+  assert.deepEqual(optel.classifyReferrer('https://brand.app.link/abc'), { type: 'app', vendor: 'branch', host: 'brand.app.link' });
+  assert.equal(optel.classifyReferrer('https://brand.page.link/x').vendor, 'firebase');
+  assert.equal(optel.classifyReferrer('android-app://com.unknown.thing/').type, 'app');
+  const visit = (enter, o) => bundle([{ checkpoint: 'enter', source: enter }], o);
+  assert.equal(optel.classifyAcquisition(visit('https://brand.app.link/abc')).label, 'owned:app-link:branch');
+  // an unknown Android app stays an earned referral
+  assert.equal(optel.classifyAcquisition(visit('android-app://com.unknown.thing/')).channel, 'referral');
+
+  const HOME = 'https://www.example.com/';
+  const B = [
+    // deep links that fell back to the website on computers: one did nothing, one clicked
+    bundle([{ checkpoint: 'enter', source: 'https://brand.app.link/abc' }], { url: HOME, ua: 'desktop:windows' }),
+    bundle([{ checkpoint: 'enter', source: 'https://brand.app.link/abc' }, { checkpoint: 'click', source: 'main a', target: 'https://www.example.com/specials' }], { url: HOME, ua: 'desktop:mac' }),
+    // the app's own Android hand-off (only with packages)
+    bundle([{ checkpoint: 'enter', source: 'android-app://com.brand.app/' }, { checkpoint: 'click', source: 'main a', target: 'https://www.example.com/help/x' }], { url: 'https://www.example.com/help', ua: 'mobile:android' }),
+    // phones that saw the banner; one tapped it
+    bundle([{ checkpoint: 'enter', source: '' }, { checkpoint: 'viewblock', source: '.branch-banner' }, { checkpoint: 'click', source: '.branch-banner a.open', target: 'https://brand.app.link/open' }], { url: 'https://www.example.com/products/a' }),
+    bundle([{ checkpoint: 'enter', source: '' }, { checkpoint: 'viewblock', source: '.branch-banner' }], { url: 'https://www.example.com/products/b' }),
+    // a store click from the footer, and a page opened inside the app's webview
+    bundle([{ checkpoint: 'navigate', source: HOME }, { checkpoint: 'click', source: 'footer a', target: 'https://apps.apple.com/app/id1?x=1' }], { url: 'https://www.example.com/about', ua: 'desktop:mac' }),
+    bundle([{ checkpoint: 'navigate', source: HOME }], { url: 'https://www.example.com/help?inapp=1' }),
+    // search visit, did nothing; a bot that must never count
+    bundle([{ checkpoint: 'enter', source: 'https://www.google.com/' }], { url: HOME }),
+    bundle([{ checkpoint: 'enter', source: 'https://brand.app.link/abc' }], { url: HOME, ua: 'bot:crawler' }),
+  ];
+  const r = optel.appHandoverReport(B);
+  assert.equal(r.fromApp.bundles, 2); // the Android hand-off needs packages
+  assert.equal(r.fromApp.desktopShare, 1);
+  assert.equal(r.fromApp.didNothing, 0.5);
+  assert.deepEqual(r.fromApp.landing.map((x) => x.key), ['/']);
+  const p = optel.appHandoverReport(B, { app: { packages: ['com.brand.app'] } });
+  assert.deepEqual(p.fromApp.kinds.map((x) => [x.key, x.bundles]), [['link', 2], ['app', 1]]);
+  assert.equal(p.fromApp.share, 3 / 6);
+  // the brand's own link host only
+  assert.equal(optel.appHandoverReport(B, { app: { links: /^other\.app\.link$/ } }).fromApp.bundles, 0);
+  assert.equal(r.banner.bundles, 2);
+  assert.equal(r.banner.tapRate, 0.5);
+  assert.equal(r.banner.shareOfPhoneViews, 2 / 5); // five phone views, two saw it
+  assert.deepEqual(r.banner.sections.map((x) => x.key), ['/products']);
+  assert.deepEqual(r.toApp.kinds.map((x) => x.key).sort(), ['link', 'store']);
+  assert.ok(r.toApp.targets.some((x) => x.key === 'https://apps.apple.com/app/id1'));
+  assert.equal(r.urlMarkers.params[0].bundles, 1);
+  assert.equal(r.urlMarkers.params[0].key, 'inapp=1');
+});
