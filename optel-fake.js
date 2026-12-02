@@ -242,6 +242,12 @@ export const SCENARIOS = {
       from: '-30d', to: 'now', mode: 'ramp', share: 0.05,
     },
   },
+  app: {
+    about: 'The brand has an app. `linkShare` of visits arrive through its deep links (`<brand>.app.link`, from emails, ads and the app\'s share button) and fall back to the website, mostly on computers where the app cannot open; Android phones that have the app hand over as `android-app://<package>/`. On phones the "open in the app" banner (`.branch-banner`) shows on `banner` of views and `bannerTap` of those tap it; `storeClick` of views click an app-store link. See --report app.',
+    defaults: {
+      from: null, mode: 'step', linkShare: 0.012, handover: 0.004, banner: 0.55, bannerTap: 0.012, storeClick: 0.002, host: null, package: null,
+    },
+  },
   experiment: {
     about: 'An A/B test `id` on `page` (default /): `variants` split evenly; the last variant gets `lift` more content clicks. See --report experiments.',
     defaults: {
@@ -393,6 +399,13 @@ export function compileProfile(input = {}, { now = new Date() } = {}) {
       mix.ai = target * (1 - ai.adsShare * k);
       mix['paid-ai'] = target * ai.adsShare * k;
     }
+    const app = scenario('app');
+    const ka = app ? scenarioIntensity(app, t) : 0;
+    if (ka > 0) {
+      const rest = Object.values(mix).reduce((a, v) => a + v, 0) || 1;
+      mix['app-link'] = rest * app.linkShare * ka;
+      mix['app-handover'] = rest * app.handover * ka;
+    }
     return mix;
   };
   return ctx;
@@ -435,6 +448,11 @@ export const BEHAVIOUR = {
   referral: { mobile: 0.5, glance: 1.2, engage: 1.1, home: 1, deep: 0.2, goal: 1.5 },
   internal: { mobile: 0.7, glance: 0.8, engage: 1.1, home: 1, deep: 0, goal: 1 },
   campaign: { mobile: 5, glance: 1.7, engage: 0.65, home: 1, deep: 0, goal: 1 },
+  // a deep link opened where the app is not: mostly computers, often landing on a page that has
+  // nothing to do with what the link promised, so many leave
+  'app-link': { mobile: 0.05, glance: 2.2, engage: 0.5, home: 3, deep: 0, goal: 1 },
+  // the app handing over (help, account, a page the app does not have): phones that click on
+  'app-handover': { mobile: 50, glance: 0.7, engage: 1.2, home: 0.5, deep: 0.6, goal: 1 },
 };
 const PLAIN = { mobile: 1, glance: 1, engage: 1, home: 1, deep: 0, goal: 1 };
 
@@ -479,6 +497,11 @@ function acquisition(r, source, ctx, domain, ua = '') {
       };
     }
     case 'referral': return { enter: pickW(r, ctx.referrers) };
+    case 'app-link': return { enter: `https://${appIds(ctx, domain).host}/` };
+    // Android names the app; iOS hands over without a referrer, tagged by the app (or not at all)
+    case 'app-handover': return ua.startsWith('mobile:android')
+      ? { enter: `android-app://${appIds(ctx, domain).package}/` }
+      : { enter: '', utm: chance(r, 0.6) ? [['utm_source', 'app'], ['utm_medium', 'app']] : [] };
     case 'internal': return { enter: `https://support.${regDomain}/` };
     case 'campaign': {
       const s = ctx.scenario('campaign');
@@ -489,6 +512,13 @@ function acquisition(r, source, ctx, domain, ua = '') {
     }
     default: return { enter: '' };
   }
+}
+
+/* the brand's app link host and Android package, from the scenario or the domain (www.example.com → example) */
+function appIds(ctx, domain) {
+  const app = ctx.scenario('app') || {};
+  const brand = domain.replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]/gi, '').toLowerCase() || 'brand';
+  return { host: app.host || `${brand}.app.link`, package: app.package || `com.${brand}.app` };
 }
 
 function absolute(link, origin) {
@@ -613,6 +643,20 @@ function makeBundle(ctx, r, hourStart, domain, force = {}) {
       for (let m = 0; m < Math.min(blocks[i].media, 3); m += 1) {
         push('viewmedia', { source: `.${blocks[i].name} img`, target: `${origin}/media_${hex(`${page.path}|${blocks[i].name}|${m}`)}${hex(`${m}`)}.jpg?width=750&format=webply&optimize=medium` }, between(r, 2, 30));
       }
+    }
+  }
+
+  // the brand's app: the open-in-app banner on phones, and clicks to the app stores
+  const appScn = ctx.scenario('app');
+  if (appScn && scenarioIntensity(appScn, time) > 0 && source !== 'app-handover') {
+    const ids = appIds(ctx, domain);
+    if (mobile && chance(r, appScn.banner)) {
+      push('viewblock', { source: '.branch-banner' }, between(r, 300, 1500));
+      if (chance(r, appScn.bannerTap)) push('click', { source: '.branch-banner a.open', target: `https://${ids.host}/open` }, between(r, 1500, 8000));
+    }
+    if (chance(r, appScn.storeClick)) {
+      const ios = ua.startsWith('mobile:ios') || (!mobile && chance(r, 0.5));
+      push('click', { source: 'footer a.app-store', target: ios ? 'https://apps.apple.com/app/id000000000' : `https://play.google.com/store/apps/details?id=${ids.package}` }, between(r, 3000, 20000));
     }
   }
 

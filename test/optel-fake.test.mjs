@@ -69,6 +69,14 @@ test('fake scenarios show in their reports', async () => {
   const agents = (await sc('agent-surge', { scenarios: [{ name: 'agent-surge', from: START, to: END }] })).bundles;
   assert.ok(optel.personalAgentReport(agents).views > optel.personalAgentReport(plain).views);
 
+  const app = (await sc('app', { scenarios: [{ name: 'app', from: START }] })).bundles;
+  const ar = optel.appHandoverReport(app, { app: { packages: ['com.example.app'] } });
+  assert.equal(optel.appHandoverReport(plain).fromApp.bundles, 0);
+  assert.ok(ar.fromApp.bundles > 20 && ar.fromApp.desktopShare > 0.6, `from app ${ar.fromApp.bundles} ${ar.fromApp.desktopShare}`);
+  assert.ok(ar.fromApp.kinds.some((k) => k.key === 'app'));
+  assert.ok(ar.banner.shareOfPhoneViews > 0.4 && ar.banner.shareOfPhoneViews < 0.7);
+  assert.ok(ar.toApp.kinds.some((k) => k.key === 'store'));
+
   assert.throws(() => fake.compileProfile({ scenarios: ['nope'] }), /nope/);
 });
 
