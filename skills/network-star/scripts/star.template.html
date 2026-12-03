@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{TITLE}}</title>
+<style>
+  :root {
+    --surface: #fcfcfb; --plane: #f6f6f3; --ink: #0b0b0b; --ink-2: #52514e; --muted: #7a7974; --hair: #e1e0d9; --line: #c3c2b7;
+    --hub: #1f2a44; --hub-ink: #fff; --hub-soft: #c9d1e4; --node: #eef1f7;
+    --from-hub: #2a78d6; --to-hub: #e0632a; --between: #6b6a65;
+    --font: system-ui, -apple-system, 'Segoe UI', roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --surface: #1a1a19; --plane: #0f0f0e; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9a9890; --hair: #2c2c2a; --line: #4a4a46;
+      --hub: #c9d1e4; --hub-ink: #11182b; --hub-soft: #3b4766; --node: #22252c; --from-hub: #4a92ea; --to-hub: #ef7a45; --between: #a3a29b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plane); color: var(--ink); font: 15px/1.45 var(--font); }
+  main { max-width: 1280px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 6px; font-weight: 650; }
+  h2 { font-size: 19px; margin: 36px 0 6px; font-weight: 650; }
+  .sub { color: var(--ink-2); margin: 0 0 18px; max-width: 75ch; }
+  .fake { display: inline-block; margin: 0 0 14px; padding: 4px 10px; border-radius: 6px; background: #fff1c2; color: #5c4400; font-size: 13px; font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .tile { background: var(--surface); border: 1px solid var(--hair); border-radius: 8px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 26px; line-height: 1.15; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--ink-2); font-size: 13px; }
+  .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 16px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13.5px; margin: 0 0 8px; color: var(--ink-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .sw { display: inline-block; width: 22px; height: 10px; border-radius: 2px; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  @media (max-width: 920px) { .wrap { grid-template-columns: 1fr; } }
+  svg { display: block; width: 100%; height: auto; font-family: var(--font); }
+  .node-label { font-size: 15px; font-weight: 650; fill: var(--ink); }
+  .node-sub { font-size: 12.5px; fill: var(--muted); }
+  #star [data-spoke], #star .chord { transition: opacity .15s; }
+  #star.sel [data-spoke]:not(.on) { opacity: .12; }
+  #star .chord { display: none; } #star.sel .chord.on { display: inline; }
+  #star .site-hit { cursor: pointer; } #star .site-hit:focus-visible { outline: none; } #star .site-hit:focus-visible .b { stroke-width: 3; stroke: var(--from-hub); }
+  #panel { position: sticky; top: 16px; }
+  #panel h3 { margin: 0 0 2px; font-size: 18px; } #panel .sub { font-size: 13px; margin: 0 0 10px; }
+  #panel dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 8px 0; font-size: 13.5px; }
+  #panel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  #panel .k { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #panel button.site { display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; text-align: left; }
+  #panel button.site:hover { background: var(--plane); } #panel .mute { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #panel .close { float: right; border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink-2); }
+  #tip { position: fixed; display: none; max-width: 380px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--hair); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 14%); font-size: 13px; pointer-events: none; z-index: 10; }
+  #tip code { font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--surface); }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  thead th { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .small { font-size: 12.5px; color: var(--ink-2); } .small code { font-size: 12px; }
+  .low { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: var(--plane); color: var(--muted); font-size: 11px; }
+  .note { color: var(--ink-2); font-size: 13.5px; max-width: 80ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{TITLE}}</h1>
+  <p class="sub" id="lede"></p>
+  <div id="fake"></div>
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card">
+    <div class="legend" id="legend"></div>
+    <div class="wrap">
+      <svg id="star" viewBox="0 0 900 860" role="img" aria-labelledby="star-title"><title id="star-title">Star of page views between the hub and the sites and apps around it. The tables below hold the same numbers.</title></svg>
+      <aside id="panel" aria-live="polite"></aside>
+    </div>
+  </div>
+
+  <h2>The smaller spokes, on their own scale</h2>
+  <p class="sub">The largest spoke sets the width of every band on the star. Here each of the others is drawn against the rest, so their direction stays readable.</p>
+  <div class="card"><svg id="zoom" viewBox="0 0 1000 300" role="img" aria-label="Mirrored bars of page views between the hub and each smaller spoke."></svg></div>
+
+  <h2>By month</h2>
+  <div class="card"><svg id="months" viewBox="0 0 1000 260" role="img" aria-label="Monthly page views between the hub and the spokes; the table below holds the same numbers."></svg></div>
+
+  <h2>The numbers</h2>
+  <p class="note" id="how"></p>
+  <table id="table"></table>
+  <h2>Between spokes</h2>
+  <table id="pairs"></table>
+</main>
+<div id="tip" role="tooltip"></div>
+<script>
+const DATA = /*DATA*/null;
+const NS = 'http://www.w3.org/2000/svg';
+const tip = document.getElementById('tip');
+const fmt = (n) => Math.round(n).toLocaleString('en');
+const fmtm = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : fmt(n));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const HUB = DATA.hub.label;
+const LOW = (n) => n < DATA.minSamples;
+const links = DATA.links;
+const totIn = (l) => l.toHub + l.insideIn, totOut = (l) => l.fromHub + l.insideOut;
+
+// ---- words around the picture ----
+const T = DATA.totals;
+document.getElementById('lede').textContent = `${DATA.period}. Page views that moved between ${HUB} and the brand's other sites and apps, each way. Human page views only; Optel is sampled, so every number is an estimate.`;
+if (DATA.fake) document.getElementById('fake').innerHTML = '<span class="fake">Synthetic data: invented to show the picture. Not a measurement.</span>';
+document.getElementById('tiles').innerHTML = [
+  [fmtm(DATA.hubParts.reduce((s, [, v]) => s + v, 0)), `page views of ${HUB}, on its own site and inside the brand sites`],
+  [fmtm(T.out + T.insideOut), `from ${HUB} to the other sites`],
+  [fmtm(T.in + T.insideIn), `from the other sites to ${HUB}`],
+  [fmtm(T.between), 'between the other sites, not through the hub'],
+].map(([b, s]) => `<div class="tile"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
+document.getElementById('legend').innerHTML = `<span><i class="sw" style="background:var(--from-hub)"></i>${esc(HUB)} → site</span><span><i class="sw" style="background:var(--to-hub)"></i>Site → ${esc(HUB)}</span>`
+  + (T.insideIn || T.insideOut ? `<span><i class="sw" style="background:var(--from-hub);opacity:.38"></i>Lighter: inside a brand site, to or from its ${esc(HUB)} pages</span>` : '')
+  + `<span><i class="sw" style="background:repeating-linear-gradient(90deg,var(--between) 0 4px,transparent 4px 7px)"></i>Dashed: fewer than ${DATA.minSamples} samples</span>`
+  + '<span>Click a site for its flows with the other sites</span>';
+document.getElementById('how').textContent = `A flow is counted once. Where the site it goes to has Optel, it is a page view there whose referrer is the other site (an arrival). Where it has none, it is a page view with a click to it on the site it leaves. Clicks to ${HUB} hosts that redirect to it are not added: the arrival is already counted. Apps have no Optel inside them; they are seen through their links: clicks to the link, and page views the link opens.`;
+
+// ---- tooltip ----
+const place = (e) => { tip.style.left = `${Math.min(e.clientX + 14, innerWidth - 400)}px`; tip.style.top = `${e.clientY + 14}px`; };
+const hover = (node, html) => {
+  node.addEventListener('pointerenter', (e) => { tip.innerHTML = html(); tip.style.display = 'block'; place(e); });
+  node.addEventListener('pointermove', place);
+  node.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+};
+const partsHtml = (parts) => parts.map(([t, v, k, n]) => `<code>${esc(t)}</code> ${fmt(v)}${k ? ` <span style="color:var(--muted)">${k}s${LOW(n) ? ', few samples' : ''}</span>` : ''}`).join('<br>');
+
+// ---- the star ----
+(() => {
+  const svg = document.getElementById('star'), panel = document.getElementById('panel');
+  const CX = 450, CY = 430, HUB_R = 104, RING = 288, GAP = 2;
+  const byId = Object.fromEntries(links.map((l) => [l.id, l]));
+  const maxV = Math.max(1, ...links.flatMap((l) => [totIn(l), totOut(l)]));
+  const MAXW = 56, wid = (v) => (v ? Math.max(1.5, (MAXW * v) / maxV) : 0);
+  const maxViews = Math.max(1, ...links.map((l) => l.views || 0));
+  const ballR = (l) => (l.views ? 8 + 56 * Math.sqrt(l.views / maxViews) : l.kind === 'app' ? 19 : 12);
+  const el = (n, a, p = svg) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+  const gChords = el('g', {}), gBands = el('g', {}), gNodes = el('g', {}), gHub = el('g', {});
+  const POS = {};
+  const balance = (l) => {
+    const i = totIn(l), o = totOut(l);
+    if (!i && !o) return null;
+    if (LOW(l.toHubN + l.insideInN) && LOW(l.fromHubN + l.insideOutN)) return null;
+    const r = (i || 1) / (o || 1);
+    if (r > 1.25) return { kind: 'gives', r, text: `sends ${HUB} ${r.toFixed(1)}× what it gets`, color: 'var(--to-hub)' };
+    if (r < 0.8) return { kind: 'takes', r, text: `gets ${(1 / r).toFixed(1)}× what it sends ${HUB}`, color: 'var(--from-hub)' };
+    return { kind: 'even', r, text: `about even with ${HUB}`, color: 'var(--muted)' };
+  };
+  const n = links.length;
+  links.forEach((l, i) => {
+    const a = Math.PI + (i / n) * 2 * Math.PI; // the first spoke on the left, then clockwise
+    const ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
+    const R = ballR(l), nx = CX + ux * RING, ny = CY + uy * RING;
+    POS[l.id] = { x: nx, y: ny, r: R };
+    const bands = [
+      { v: l.insideIn, n: l.insideInN, toHub: true, inside: true, color: 'var(--to-hub)', parts: l.insideInParts },
+      { v: l.toHub, n: l.toHubN, toHub: true, color: 'var(--to-hub)', parts: l.toHubParts },
+      { v: l.fromHub, n: l.fromHubN, toHub: false, color: 'var(--from-hub)', parts: l.fromHubParts },
+      { v: l.insideOut, n: l.insideOutN, toHub: false, inside: true, color: 'var(--from-hub)', parts: l.insideOutParts },
+    ].filter((b) => b.v);
+    const Tw = bands.reduce((s, b) => s + wid(b.v), 0) + GAP * Math.max(0, bands.length - 1);
+    let off = -Tw / 2;
+    bands.forEach((b) => {
+      const w = wid(b.v), o0 = off, o1 = off + w; off = o1 + GAP;
+      const H = (o) => { const t = a + o / (HUB_R + 7); return [CX + (HUB_R + 7) * Math.cos(t), CY + (HUB_R + 7) * Math.sin(t)]; };
+      const Bp = (o) => { const oo = Math.max(-R + 0.5, Math.min(R - 0.5, o * Math.min(1, (R * 1.9) / Math.max(Tw, 1)))); const d = Math.sqrt(R * R - oo * oo); return [nx - ux * d + px * oo, ny - uy * d + py * oo]; };
+      const [h0, h1, b0, b1] = [H(o0), H(o1), Bp(o0), Bp(o1)];
+      const k = (RING - HUB_R) * 0.45;
+      const d = `M${h0} C${h0[0] + ux * k},${h0[1] + uy * k} ${b0[0] - ux * k},${b0[1] - uy * k} ${b0} L${b1} C${b1[0] - ux * k},${b1[1] - uy * k} ${h1[0] + ux * k},${h1[1] + uy * k} ${h1} Z`;
+      const low = LOW(b.n);
+      const p = el('path', { d, fill: b.color, 'fill-opacity': b.inside ? 0.38 : low ? 0.4 : 0.88, stroke: low ? b.color : 'none', 'stroke-dasharray': low ? '3 2' : '', 'data-spoke': l.id }, gBands);
+      const title = b.inside ? (b.toHub ? `${l.label} pages → its ${HUB} pages` : `Its ${HUB} pages → rest of ${l.label}`) : (b.toHub ? `${l.label} → ${HUB}` : `${HUB} → ${l.label}`);
+      hover(p, () => `<b>${esc(title)}</b><br>${fmt(b.v)} page views${low ? ` · fewer than ${DATA.minSamples} samples` : ''}<br>${partsHtml(b.parts)}`);
+      p.addEventListener('click', () => select(l.id));
+    });
+    if (!Tw) el('line', { x1: CX + ux * HUB_R, y1: CY + uy * HUB_R, x2: nx - ux * R, y2: ny - uy * R, stroke: 'var(--line)', 'stroke-dasharray': '2 5', 'data-spoke': l.id }, gBands);
+    const g = el('g', { class: 'site-hit', 'data-spoke': l.id, tabindex: 0, role: 'button', 'aria-label': `${l.label}: show details` }, gNodes);
+    if (l.kind === 'app') {
+      el('rect', { class: 'b', x: nx - 11, y: ny - 18, width: 22, height: 36, rx: 5, fill: 'var(--surface)', stroke: 'var(--ink)', 'stroke-width': 1.5 }, g);
+      el('line', { x1: nx - 4, x2: nx + 4, y1: ny + 13, y2: ny + 13, stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-linecap': 'round' }, g);
+    } else el('circle', { class: 'b', cx: nx, cy: ny, r: R, fill: l.views ? 'var(--node)' : 'var(--surface)', stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-dasharray': l.views ? '' : '3 3' }, g);
+    const big = R > 36, side = !big && Math.abs(ux) > 0.3;
+    const anchor = side ? (ux > 0 ? 'start' : 'end') : 'middle';
+    const lx = side ? nx + Math.sign(ux) * (R + 12) : nx;
+    const ly = side ? ny - 8 : (big || uy > 0) ? ny + R + 20 : ny - R - 46;
+    el('text', { x: lx, y: ly, 'text-anchor': anchor, class: 'node-label' }, g).textContent = l.label;
+    el('text', { x: lx, y: ly + 17, 'text-anchor': anchor, class: 'node-sub' }, g).textContent = l.views ? `${fmtm(l.views)} page views` : l.kind === 'app' ? 'app, seen through its links' : 'no Optel';
+    const bal = balance(l);
+    if (bal) {
+      const TW = 64, x0 = anchor === 'start' ? lx : anchor === 'end' ? lx - TW : lx - TW / 2, y = ly + 31;
+      const pos = Math.max(-1, Math.min(1, -Math.log2(bal.r) / 3));
+      el('line', { x1: x0, x2: x0 + TW, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 2, 'stroke-linecap': 'round' }, g);
+      el('line', { x1: x0 + TW / 2, x2: x0 + TW / 2, y1: y - 4, y2: y + 4, stroke: 'var(--muted)', 'stroke-width': 1 }, g);
+      el('circle', { cx: x0 + TW / 2 + (pos * TW) / 2, cy: y, r: 4.5, fill: bal.color, stroke: 'var(--surface)', 'stroke-width': 1.5 }, g);
+      el('text', { x: anchor === 'end' ? x0 - 6 : x0 + TW + 6, y: y + 4, 'text-anchor': anchor === 'end' ? 'end' : 'start', class: 'node-sub', 'font-size': 12 }, g)
+        .textContent = bal.kind === 'gives' ? `sends ${bal.r.toFixed(1)}×` : bal.kind === 'takes' ? `gets ${(1 / bal.r).toFixed(1)}×` : 'even';
+    }
+    g.addEventListener('click', (e) => { e.stopPropagation(); select(state === l.id ? null : l.id); });
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(state === l.id ? null : l.id); } });
+  });
+
+  DATA.pairs.forEach((pr) => {
+    const A = POS[pr.from], B = POS[pr.to];
+    const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1;
+    const qx = CX + (mx - CX) * 0.62 + (-dy / len) * 16, qy = CY + (my - CY) * 0.62 + (dx / len) * 16;
+    const shrink = (x, y, tx, ty, d) => { const L = Math.hypot(tx - x, ty - y) || 1; return [x + ((tx - x) * d) / L, y + ((ty - y) * d) / L]; };
+    const w = wid(pr.v), head = Math.max(8, w + 5), low = LOW(pr.n);
+    const [sx, sy] = shrink(A.x, A.y, qx, qy, A.r + 3), [tx, ty] = shrink(B.x, B.y, qx, qy, B.r + 3), [ex, ey] = shrink(tx, ty, qx, qy, head);
+    const g = el('g', { class: 'chord', 'data-from': pr.from, 'data-to': pr.to }, gChords);
+    el('path', { d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, fill: 'none', stroke: 'var(--between)', 'stroke-width': w, 'stroke-opacity': low ? 0.5 : 0.85, 'stroke-dasharray': low ? '4 3' : '' }, g);
+    const ux2 = (tx - ex) / head, uy2 = (ty - ey) / head, hw = Math.max(4, w / 2 + 3);
+    el('polygon', { points: `${tx},${ty} ${ex - uy2 * hw},${ey + ux2 * hw} ${ex + uy2 * hw},${ey - ux2 * hw}`, fill: 'var(--between)', 'fill-opacity': low ? 0.5 : 0.85 }, g);
+    const hit = el('path', { d: `M${sx},${sy} Q${qx},${qy} ${tx},${ty}`, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(14, w + 8) }, g);
+    hover(hit, () => `<b>${esc(pr.fromLabel)} → ${esc(pr.toLabel)}</b><br>${fmt(pr.v)} page views${low ? ` · fewer than ${DATA.minSamples} samples` : ''}<br>${partsHtml(pr.parts)}`);
+  });
+
+  // the hub, with a bar of where it is viewed
+  el('circle', { cx: CX, cy: CY, r: HUB_R, fill: 'var(--hub)' }, gHub);
+  const words = HUB.split(/\s+/); const mid = Math.ceil(words.length / 2);
+  const lines = words.length > 1 ? [words.slice(0, mid).join(' '), words.slice(mid).join(' ')] : [HUB];
+  lines.forEach((t, i) => { el('text', { x: CX, y: CY - (lines.length === 2 ? 26 : 12) + i * 24, 'text-anchor': 'middle', fill: 'var(--hub-ink)', 'font-size': 21, 'font-weight': 700 }, gHub).textContent = t; });
+  const hubTotal = DATA.hubParts.reduce((s, [, v]) => s + v, 0);
+  el('text', { x: CX, y: CY + 20, 'text-anchor': 'middle', fill: 'var(--hub-soft)', 'font-size': 13 }, gHub).textContent = `${fmtm(hubTotal)} page views`;
+  const HC = ['#ffffff', '#9ec5f4', '#f6b48f', '#b8e0c8', '#e8d48a'];
+  let bx = CX - 66;
+  DATA.hubParts.forEach(([name, v], i) => {
+    const w = Math.max(3, ((132 - 2 * (DATA.hubParts.length - 1)) * v) / (hubTotal || 1));
+    const r = el('rect', { x: bx, y: CY + 32, width: w, height: 12, rx: 2, fill: HC[i % HC.length] }, gHub);
+    hover(r, () => `<b>${esc(name)}</b><br>${fmt(v)} page views, ${((100 * v) / (hubTotal || 1)).toFixed(1)}% of ${esc(HUB)}`);
+    bx += w + 2;
+  });
+  el('text', { x: CX, y: CY + 60, 'text-anchor': 'middle', fill: 'var(--hub-soft)', 'font-size': 11 }, gHub).textContent = 'where it is viewed';
+
+  // crop the drawing to what is drawn
+  const bb = svg.getBBox(), P = 14; svg.setAttribute('viewBox', `${bb.x - P} ${bb.y - P} ${bb.width + 2 * P} ${bb.height + 2 * P}`);
+
+  let state = null;
+  const spark = (l) => {
+    const ms = l.monthly; if (ms.length < 2) return '';
+    const W = 280, H = 70, max = Math.max(1, ...ms.flatMap((x) => [x.in, x.out]));
+    const X = (i) => 8 + ((W - 16) * i) / (ms.length - 1), Y = (v) => H - 14 - ((H - 24) * v) / max;
+    const line = (k, c) => `<path d="${ms.map((x, i) => `${i ? 'L' : 'M'}${X(i)},${Y(x[k])}`).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/><circle cx="${X(ms.length - 1)}" cy="${Y(ms[ms.length - 1][k])}" r="3.5" fill="${c}"/>`;
+    return `<p class="sub" style="margin:10px 0 0">By month, each way</p><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly page views each way"><line x1="8" x2="${W - 8}" y1="${H - 14}" y2="${H - 14}" stroke="var(--hair)"/>${line('out', 'var(--from-hub)')}${line('in', 'var(--to-hub)')}<text x="8" y="${H - 1}" font-size="11" fill="var(--muted)">${ms[0].m}</text><text x="${W - 8}" y="${H - 1}" font-size="11" fill="var(--muted)" text-anchor="end">${ms[ms.length - 1].m}</text></svg>`;
+  };
+  const row = (color, light, label, v) => `<dt><i class="k" style="background:${color};${light ? 'opacity:.38' : ''}"></i>${esc(label)}</dt><dd>${fmt(v)}</dd>`;
+  const renderPanel = () => {
+    if (!state) {
+      panel.innerHTML = `<h3>${esc(HUB)}</h3><p class="sub">${DATA.period} · ${fmtm(hubTotal)} page views</p>
+        <dl>${DATA.hubParts.map(([nm, v], i) => `<dt><i class="k" style="background:${HC[i % HC.length]};outline:1px solid var(--line)"></i>${esc(nm)}</dt><dd>${fmtm(v)}</dd>`).join('')}</dl>
+        <p class="sub" style="margin-top:6px">Sites and apps by page views moving to and from ${esc(HUB)}. Click one to focus it.</p>
+        ${[...links].sort((x, y) => totIn(y) + totOut(y) - totIn(x) - totOut(x)).map((l) => `<button class="site" data-id="${l.id}"><span>${esc(l.label)}</span><span class="mute">${fmt(totIn(l) + totOut(l))}</span></button>`).join('')}`;
+      panel.querySelectorAll('button.site').forEach((b) => b.addEventListener('click', () => select(b.dataset.id)));
+      return;
+    }
+    const l = byId[state], bal = balance(l);
+    const between = DATA.pairs.filter((p) => p.from === l.id || p.to === l.id).slice(0, 6);
+    panel.innerHTML = `<button class="close" aria-label="Back to all sites">×</button><h3>${esc(l.label)}</h3>
+      <p class="sub">${l.site ? `${esc(l.site)} · ${fmtm(l.views)} page views` : l.kind === 'app' ? 'An app: Optel can\'t see inside it, so its flows are seen on the websites, through its links' : 'No Optel on this site: its flows are seen from the other side only'}</p>
+      <dl>${row('var(--from-hub)', false, `${HUB} → ${l.label}`, l.fromHub)}${row('var(--to-hub)', false, `${l.label} → ${HUB}`, l.toHub)}
+        ${l.insideIn || l.insideOut ? row('var(--from-hub)', true, `Its ${HUB} pages → rest of site`, l.insideOut) + row('var(--to-hub)', true, `Rest of site → its ${HUB} pages`, l.insideIn) : ''}
+        ${l.sectionViews ? `<dt>Views of its ${esc(HUB)} pages</dt><dd>${fmt(l.sectionViews)}</dd>` : ''}</dl>
+      ${bal ? `<p><b>${esc(l.label)} ${esc(bal.text)}.</b></p>` : '<p>Too few page views between this site and the hub to say which way it leans.</p>'}
+      ${spark(l)}
+      ${between.length ? `<p class="sub" style="margin:12px 0 4px">With the other sites (grey on the star)</p><dl>${between.map((p) => `<dt>${esc(p.fromLabel)} → ${esc(p.toLabel)}</dt><dd>${fmt(p.v)}</dd>`).join('')}</dl>` : ''}`;
+    panel.querySelector('.close').addEventListener('click', () => select(null));
+  };
+  const select = (id) => {
+    state = id;
+    svg.classList.toggle('sel', !!id);
+    svg.querySelectorAll('[data-spoke]').forEach((e) => e.classList.toggle('on', e.dataset.spoke === id));
+    svg.querySelectorAll('.chord').forEach((e) => e.classList.toggle('on', !!id && (e.dataset.from === id || e.dataset.to === id)));
+    if (id) svg.querySelectorAll('.chord.on').forEach((c) => [c.dataset.from, c.dataset.to].forEach((s) => svg.querySelectorAll(`.site-hit[data-spoke="${s}"]`).forEach((e) => e.classList.add('on'))));
+    renderPanel();
+    history.replaceState(null, '', id ? `#site=${id}` : location.pathname + location.search);
+  };
+  svg.addEventListener('click', (e) => { if (e.target === svg) select(null); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state) select(null); });
+  window.STAR_SELECT = select;
+  const fromHash = (location.hash.match(/site=([\w-]+)/) || [])[1];
+  if (fromHash && byId[fromHash]) select(fromHash); else renderPanel();
+})();
+
+// ---- the smaller spokes, mirrored on their own scale ----
+(() => {
+  const z = document.getElementById('zoom');
+  const biggest = [...links].sort((a, b) => totIn(b) + totOut(b) - totIn(a) - totOut(a))[0];
+  const small = links.filter((l) => l !== biggest).sort((a, b) => totIn(b) + totOut(b) - totIn(a) - totOut(a));
+  const zmax = Math.max(1, ...small.flatMap((l) => [totIn(l), totOut(l)]));
+  const mag = 10 ** Math.floor(Math.log10(zmax / 4)); const step = Math.ceil(zmax / 4 / mag) * mag; const ZM = step * 4;
+  const MID = 610, HALF = 320, ROW = 36, TOP = 40;
+  z.setAttribute('viewBox', `0 0 1000 ${TOP + ROW * small.length + 30}`);
+  const el = (nm, a, p = z) => { const e = document.createElementNS(NS, nm); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+  const zx = (v) => (HALF * v) / ZM;
+  for (let t = 0; t <= 4; t += 1) {
+    [-1, 1].forEach((sgn) => {
+      if (!t && sgn > 0) return;
+      const x = MID + sgn * zx(step * t);
+      el('line', { x1: x, x2: x, y1: TOP - 8, y2: TOP + ROW * small.length, stroke: t ? 'var(--hair)' : 'var(--line)' });
+      el('text', { x, y: TOP + ROW * small.length + 18, 'text-anchor': 'middle', 'font-size': 12, fill: 'var(--muted)' }).textContent = t ? fmtm(step * t) : '0';
+    });
+  }
+  el('text', { x: MID - 8, y: 20, 'text-anchor': 'end', 'font-size': 13, fill: 'var(--ink)', 'font-weight': 600 }).textContent = `← ${HUB} → site`;
+  el('text', { x: MID + 8, y: 20, 'font-size': 13, fill: 'var(--ink)', 'font-weight': 600 }).textContent = `site → ${HUB} →`;
+  small.forEach((l, i) => {
+    const y = TOP + i * ROW, h = 22;
+    const g = el('g', { class: 'site-hit', tabindex: 0, role: 'button', 'aria-label': `${l.label}: show on the star`, style: 'cursor:pointer' });
+    el('text', { x: 20, y: y + 15, 'font-size': 14, fill: 'var(--ink)' }).textContent = l.label;
+    const seg = (x, w, color, op, html) => { if (w <= 0) return; const r = el('rect', { x, y, width: Math.max(1.5, w), height: h, rx: 2, fill: color, 'fill-opacity': op }, g); hover(r, html); };
+    const wo = zx(l.fromHub), wio = zx(l.insideOut), wi = zx(l.toHub), wii = zx(l.insideIn);
+    seg(MID - wo, wo, 'var(--from-hub)', 0.88, () => `<b>${esc(HUB)} → ${esc(l.label)}</b><br>${fmt(l.fromHub)} page views`);
+    seg(MID - wo - (wio ? 2 : 0) - wio, wio, 'var(--from-hub)', 0.38, () => `<b>Its ${esc(HUB)} pages → rest of ${esc(l.label)}</b><br>${fmt(l.insideOut)} page views`);
+    seg(MID, wi, 'var(--to-hub)', 0.88, () => `<b>${esc(l.label)} → ${esc(HUB)}</b><br>${fmt(l.toHub)} page views`);
+    seg(MID + wi + (wii ? 2 : 0), wii, 'var(--to-hub)', 0.38, () => `<b>${esc(l.label)} pages → its ${esc(HUB)} pages</b><br>${fmt(l.insideIn)} page views`);
+    el('text', { x: MID - wo - wio - (wio ? 2 : 0) - 6, y: y + 15, 'text-anchor': 'end', 'font-size': 12, fill: 'var(--muted)' }).textContent = fmt(totOut(l));
+    el('text', { x: MID + wi + wii + (wii ? 2 : 0) + 6, y: y + 15, 'font-size': 12, fill: 'var(--muted)' }).textContent = fmt(totIn(l));
+    g.addEventListener('click', () => { window.STAR_SELECT(l.id); document.getElementById('star').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  });
+})();
+
+// ---- by month ----
+(() => {
+  const s = document.getElementById('months'), ms = DATA.monthly;
+  if (ms.length < 2) { s.closest('.card').previousElementSibling.remove(); s.closest('.card').remove(); return; }
+  const el = (nm, a) => { const e = document.createElementNS(NS, nm); for (const k in a) e.setAttribute(k, a[k]); s.appendChild(e); return e; };
+  const L = 70, R = 960, TOP = 20, B = 220;
+  const series = [['out', 'var(--from-hub)', '', `${HUB} → sites`], ['in', 'var(--to-hub)', '', `sites → ${HUB}`], ['between', 'var(--between)', '', 'between sites']];
+  if (ms.some((m) => m.insideOut || m.insideIn)) series.push(['insideOut', 'var(--from-hub)', '6 4', `its pages → rest of a brand site`], ['insideIn', 'var(--to-hub)', '6 4', `brand site → its pages`]);
+  const lg = document.createElement('div'); lg.className = 'legend';
+  lg.innerHTML = series.map(([, c, dash, label]) => `<span><i class="sw" style="${dash ? `background:repeating-linear-gradient(90deg,${c} 0 6px,transparent 6px 10px)` : `background:${c}`};height:3px"></i>${esc(label)}</span>`).join('');
+  s.before(lg);
+  const max = Math.max(1, ...ms.flatMap((m) => series.map(([k]) => m[k])));
+  const X = (i) => L + ((R - L) * i) / (ms.length - 1), Y = (v) => B - ((B - TOP) * v) / max;
+  [0, 0.5, 1].forEach((f) => { el('line', { x1: L, x2: R, y1: Y(max * f), y2: Y(max * f), stroke: f ? 'var(--hair)' : 'var(--line)' }); el('text', { x: L - 8, y: Y(max * f) + 4, 'text-anchor': 'end', 'font-size': 12, fill: 'var(--muted)' }).textContent = fmtm(max * f); });
+  ms.forEach((m, i) => { el('text', { x: X(i), y: B + 20, 'text-anchor': 'middle', 'font-size': 12, fill: 'var(--muted)' }).textContent = m.m; });
+  series.forEach(([k, c, dash, label]) => {
+    el('path', { d: ms.map((m, i) => `${i ? 'L' : 'M'}${X(i)},${Y(m[k])}`).join(' '), fill: 'none', stroke: c, 'stroke-width': 2, 'stroke-dasharray': dash });
+    const last = ms[ms.length - 1];
+    ms.forEach((m, i) => { const d = el('circle', { cx: X(i), cy: Y(m[k]), r: 8, fill: 'transparent' }); hover(d, () => `<b>${esc(label)}</b><br>${m.m}: ${fmt(m[k])} page views`); });
+    el('circle', { cx: X(ms.length - 1), cy: Y(last[k]), r: 3.5, fill: c });
+  });
+})();
+
+// ---- tables ----
+(() => {
+  const low = (v, nn) => (LOW(nn) && v ? `<span class="low">fewer than ${DATA.minSamples} samples</span>` : '');
+  const parts = (ps) => (ps.length ? ps.map(([t, v, k]) => `<code>${esc(t)}</code> ${fmt(v)} <span style="color:var(--muted)">${k}s</span>`).join('<br>') : '<span style="color:var(--muted)">none seen</span>');
+  document.getElementById('table').innerHTML = `<thead><tr><th scope="col">Spoke</th><th scope="col" class="num">${esc(HUB)} → spoke</th><th scope="col">counted as</th><th scope="col" class="num">spoke → ${esc(HUB)}</th><th scope="col">counted as</th><th scope="col" class="num">inside the site, to / from its ${esc(HUB)} pages</th></tr></thead><tbody>`
+    + links.map((l) => `<tr><th scope="row">${esc(l.label)}<div class="small">${l.site ? `${esc(l.site)} · ${fmtm(l.views)} page views` : l.kind === 'app' ? 'app' : 'no Optel'}</div></th>
+      <td class="num">${fmt(l.fromHub)}${low(l.fromHub, l.fromHubN)}</td><td class="small">${parts(l.fromHubParts)}</td>
+      <td class="num">${fmt(l.toHub)}${low(l.toHub, l.toHubN)}</td><td class="small">${parts(l.toHubParts)}</td>
+      <td class="num">${l.insideIn || l.insideOut ? `${fmt(l.insideIn)} / ${fmt(l.insideOut)}` : ''}</td></tr>`).join('') + '</tbody>';
+  document.getElementById('pairs').innerHTML = DATA.pairs.length
+    ? `<thead><tr><th scope="col">From → to</th><th scope="col" class="num">page views</th><th scope="col">counted as</th></tr></thead><tbody>${DATA.pairs.map((p) => `<tr><th scope="row">${esc(p.fromLabel)} → ${esc(p.toLabel)}</th><td class="num">${fmt(p.v)}${low(p.v, p.n)}</td><td class="small">${parts(p.parts)}</td></tr>`).join('')}</tbody>`
+    : '<tbody><tr><td>None seen.</td></tr></tbody>';
+})();
+</script>
+</body>
+</html>
