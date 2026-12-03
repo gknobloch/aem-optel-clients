@@ -904,3 +904,14 @@ button {
 .status-missing { color: var(--err-ink); }
 .status-missing .status-icon { background: var(--danger); }
 .status-missing .status-icon::before { content: '×'; }
+
+/* the firm's strategy on the map: a ring, solid for a priority, dashed for named */
+.pt .strat-ring {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.5;
+}
+.pt.strat-named .strat-ring { stroke-dasharray: 2.5 2.5; }
+.key .k-priority { background: transparent; box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--ink-2); border-color: transparent; }
+.key .k-named { background: transparent; border-style: dashed; }
+.tag-priority { font-weight: 700; }

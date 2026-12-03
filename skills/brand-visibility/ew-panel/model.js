@@ -130,6 +130,7 @@ export const SORTS = {
   prompts: (t) => t.potential?.prompts || 0,
   share: (t) => t.standing?.share || 0,
   peer: (t) => t.standing?.peer?.ratio || 0,
+  leader: (t) => t.standing?.ratio || 0,
   visits: (t) => t.potential?.visits || 0,
   ai: (t) => t.potential?.aiVisits || 0,
 };
@@ -139,7 +140,15 @@ export function sortBy(themes, key, dir = -1) {
   return [...themes].sort((a, b) => dir * (f(a) - f(b)));
 }
 
-// log scale for the map's x axis
+// the firm against the brand named most: 2.5 -> "2.5×", 1 -> "even", 0.25 -> "1 to 4"
+export function ratioText(r) {
+  if (r == null || Number.isNaN(r)) return '–';
+  const one = (v) => (v >= 10 ? String(Math.round(v)) : v.toFixed(1).replace(/\.0$/, ''));
+  if (Math.abs(r - 1) < 0.05) return 'even';
+  return r > 1 ? `${one(r)}×` : `1 to ${one(1 / r)}`;
+}
+
+// log scale for the map's axes
 export function logScale([d0, d1], [r0, r1]) {
   const l0 = Math.log10(d0); const l1 = Math.log10(d1);
   return (v) => r0 + ((Math.log10(Math.max(v, d0)) - l0) / (l1 - l0)) * (r1 - r0);

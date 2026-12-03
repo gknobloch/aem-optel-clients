@@ -10,6 +10,21 @@ change report shapes or classification results; read **Changed** before upgradin
 
 ## [Unreleased]
 
+### Brand visibility: the job against the leader
+- `panel-data.js`: `jobRule: { by: 'leader' }` gives the job from the firm's mentions against
+  the brand named most among the others (Defend at even or more, Win at a third or more, Claim
+  below; `defendRatio`, `winRatio`). It reads the same in themes whose answers name many brands
+  and few. The panel's map then plots that ratio on a log scale (1 to 10, 1 to 3, even), and the
+  table and the topic pane show it.
+- `standingFrom()`: `standing.brands` (the rows of a brands query) and `standing.total` are
+  counted into share, rank, leaders, leader and ratio. `family` sums the firm's brand names,
+  `aliases` merges a rival's variants, and platforms (a built-in list plus `platforms`: Reddit,
+  Google, Apple, Visa, …) stay in the leaders, marked, but are never the leader.
+- Read 3 in tiers: `tier` (`priority` or `named`) and `wantedPage` per theme. The map rings the
+  themes the firm names (solid for a priority, dashed for named), and the pane shows the page.
+- `references/reads.md`: how to count the brands tab for a firm with several brands, and the
+  tiers.
+
 ### Network star
 - New skill `network-star`: the star sankey of a brand's sites and apps around one hub (a loyalty
   program, a member account, a marketplace). `pull.js` (raw bundles of every site with Optel),

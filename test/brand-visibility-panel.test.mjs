@@ -162,6 +162,72 @@ test('a theme without share, or a plan for an unknown theme, stops the build', a
   assert.ok(r2.problems.some((p) => /plan.suggestions.b/.test(p)));
 });
 
+test('standing from the rows of a brands query: the family summed, aliases merged, platforms skipped', async () => {
+  const { standingFrom } = await import('../skills/brand-visibility/scripts/panel-data.js');
+  const st = standingFrom({
+    total: 1000,
+    brands: [['Reddit', 300], ['Rival', 100], ['Example Brand', 20], ['example bank', 15], ['Rival Stores', 10], ['Other', 50]],
+  }, { firm: 'Example', family: ['Example Brand', 'Example Bank'], aliases: { 'rival stores': 'Rival' } });
+  assert.equal(st.mentions, 35); // two brand names of the firm, case ignored
+  assert.equal(st.share, 3.5); // of every brand mention in the answers, platforms included
+  assert.deepEqual(st.leader, { name: 'Rival', mentions: 110 }); // Reddit is named more, but is not a rival
+  assert.equal(st.rank, 3); // Rival, Other, Example: platforms do not rank
+  assert.deepEqual(st.leaders[0], ['Reddit', 300, 'platform']);
+  assert.ok(Math.abs(st.ratio - 35 / 110) < 1e-9);
+  assert.equal(standingFrom({ brands: [['Example', 5]] }, { firm: 'Example', family: ['Example'] }).ratio, null); // nobody else named
+  const extra = standingFrom({ brands: [['Forum', 90], ['Rival', 30], ['Example', 10]] }, { family: ['Example'], platforms: ['Forum'] });
+  assert.equal(extra.leader.name, 'Rival');
+});
+
+test('job against the leader: even or more defends, a third or more wins, less claims', async () => {
+  const { jobOf } = await import('../skills/brand-visibility/scripts/panel-data.js');
+  const rule = { by: 'leader' };
+  assert.deepEqual([2, 1, 0.99, 1 / 3, 0.33, 0.05].map((ratio) => jobOf({ ratio, share: 1 }, 'open', rule)), ['Defend', 'Defend', 'Win', 'Win', 'Claim', 'Claim']);
+  assert.equal(jobOf({ share: 1 }, 'lead', rule), 'Defend'); // no ratio: the state of read 2
+  assert.equal(jobOf({ ratio: 0.3 }, 'open', { by: 'leader', winRatio: 0.25 }), 'Win');
+});
+
+test('the leader rule builds the panel: ratios, the leader from a hand list, strategy tiers', async () => {
+  const fs = await import('node:fs');
+  const { panelData } = await import('../skills/brand-visibility/scripts/panel-data.js');
+  const { ratioText } = await import('../skills/brand-visibility/ew-panel/model.js');
+  const dir = new URL('../skills/brand-visibility/', import.meta.url);
+  const reads = JSON.parse(fs.readFileSync(new URL('reads.example.json', dir), 'utf8'));
+  const plan = { ...JSON.parse(fs.readFileSync(new URL('plan.example.json', dir), 'utf8')), jobRule: { by: 'leader' } };
+  const visits = { sites: [], themes: Object.fromEntries(reads.themes.map((t) => [t.id, { visits: 1 }])) };
+  const { data, problems } = panelData({ visits, reads, plan });
+  assert.deepEqual(problems, []);
+  const th = Object.fromEntries(data.themes.map((t) => [t.id, t]));
+  assert.equal(data.meta.jobBy, 'leader');
+  assert.match(data.meta.jobRule.Win, /a third/);
+  // hand-written leaders: the first that is not the firm
+  assert.deepEqual(th.health.standing.leader, { name: 'Rival One', mentions: 45 });
+  assert.equal(th.health.job, 'Defend');
+  assert.equal(th.people.standing.leader.name, 'Survey Co');
+  assert.equal(th.people.job, 'Win'); // 120 against 160
+  assert.equal(th['ai-data'].job, 'Claim'); // 6 against 120
+  // rows of a brands query: counted, the alias merged into the leader, Reddit skipped
+  assert.deepEqual(th.cyber.standing.leader, { name: 'Vendor A', mentions: 300 });
+  assert.equal(th.cyber.standing.mentions, 20);
+  assert.equal(th.cyber.standing.share, 2.9);
+  assert.equal(th.cyber.job, 'Claim');
+  assert.equal(th.cyber.standing.peer.ratio, 1.1); // hand fields kept beside the counted ones
+  // read 3 in tiers, with the page of the source
+  assert.deepEqual([th.health.strategy.tier, th.health.strategy.page], ['priority', 12]);
+  assert.equal(th['ai-data'].strategy.tier, 'named');
+  assert.equal(th.people.strategy.tier, null);
+  assert.deepEqual([3, 1, 0.98, 0.4, 1 / 12].map(ratioText), ['3×', 'even', 'even', '1 to 2.5', '1 to 12']);
+});
+
+test('the leader rule stops on a theme with no leader, and on an unknown tier', async () => {
+  const { panelData } = await import('../skills/brand-visibility/scripts/panel-data.js');
+  const reads = { themes: [{ id: 'a', prompts: 10, wanted: 'x', tier: 'top', standing: { share: 4, mentions: 3 } }] };
+  const r = panelData({ visits: { themes: { a: { visits: 1 } } }, reads, plan: { jobRule: { by: 'leader' } } });
+  assert.equal(r.data, null);
+  assert.ok(r.problems.some((p) => /a: no leader/.test(p)));
+  assert.ok(r.problems.some((p) => /tier "top"/.test(p)));
+});
+
 test('suggested pages must answer 200', async () => {
   const { checkUrls } = await import('../skills/brand-visibility/scripts/panel-data.js');
   const data = { themes: [{ suggestions: [{ id: 'a-1', page: 'https://x/ok' }, { id: 'a-2', page: 'https://x/moved' }] }] };

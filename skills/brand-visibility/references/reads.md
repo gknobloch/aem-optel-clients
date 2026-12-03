@@ -67,6 +67,23 @@ Rules that keep it honest:
 Count the firm's brands together and separately. A lead that only exists when several
 brand names are added up is a finding in itself: it is lost if the names stop being cited.
 
+Counting the rows of the brands tab:
+
+- **The firm**: find each of its brands with `textFilter` (one call per brand name), sum the
+  variants ("Example", "Example Group", "Example Bank"), and count each row once. Keep the
+  per-brand counts: they show which name carries the firm in the answers.
+- **The others**: merge the variants of one rival ("Rival Supermarkets" and "Rival").
+- **Platforms are not rivals.** Answers name forums, social networks, search engines, phone
+  makers and payment networks all the time (Reddit, Google, Apple, Visa). Show them, but never
+  call a theme "won" by one. The leader is the brand named most that the firm competes with.
+- **The share** is over all brand mentions in the theme's answers (`overallMentions`), so themes
+  compare.
+
+Put the rows in `standing.brands` and the total in `standing.total`, with `family`, `aliases`
+and `platforms` at the top of `reads.json`; `panel-data.js` does the counting
+(`references/panel.md`). The job can then be read against the leader: at least even is a lead,
+a third or more is a race, less is an answer written about others.
+
 ## Optional: what assistants fetch (citation attempts)
 
 When the firm has agentic traffic in Adobe Brand Visibility, add a fourth read. A citation
@@ -102,3 +119,14 @@ Write down, with source and date:
 
 Map each named growth area to one theme. If it fits none, the theme list is missing one.
 What is not said in public is not in this read.
+
+Give each named theme a tier, and keep the place it was said:
+
+| `tier` | When |
+| --- | --- |
+| `priority` | named as a priority, a growth pillar or with a target for the coming years |
+| `named` | in the strategy, but not as a priority (a business that is mentioned, a category in a list) |
+
+`wanted` holds the firm's own words, `wantedSource` the document and date, `wantedPage` the slide
+or page. A theme with no `wanted` was not found: say "not found", not "not a priority". The
+panel rings priority themes on the map and dashes the ring for named ones.
