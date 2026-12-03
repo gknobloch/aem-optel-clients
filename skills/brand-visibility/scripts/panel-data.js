@@ -21,7 +21,71 @@ export const JOB_TEXT = {
   Win: 'Named in 5 to 10% of mentions while someone else owns the answer. Take share from the leader.',
   Claim: 'Under 5% of mentions. The answer is being written without the brand. Publish the page it needs.',
 };
+// by: 'leader': the firm's mentions against the brand named most among the others. Scale-free,
+// so a theme whose answers name dozens of brands reads like one that names a handful.
+export const LEADER_RULE = { defendRatio: 1, winRatio: 1 / 3 };
+export const LEADER_TEXT = {
+  Defend: 'Named at least as often as any other brand in the answers. Keep what is cited working.',
+  Win: 'Another brand is named more, and the brand has at least a third of its mentions: a race it is in. Take share from the leader.',
+  Claim: 'Under a third of the mentions of the brand named most: the answers are about others today. Publish the page they need.',
+};
 const FROM_STATE = { lead: 'Defend', comp: 'Win', open: 'Claim' };
+export const TIERS = ['priority', 'named'];
+
+// Named often in answers, but never the rival a theme is won from: sources, platforms, devices,
+// payment networks. Shown in the leaders, skipped when the leader is picked. reads.platforms adds.
+export const PLATFORMS = [
+  'reddit', 'quora', 'youtube', 'facebook', 'instagram', 'tiktok', 'linkedin', 'x', 'twitter', 'pinterest',
+  'whatsapp', 'wikipedia', 'google', 'google maps', 'google play', 'app store', 'apple', 'ios', 'android',
+  'iphone', 'samsung', 'microsoft', 'chatgpt', 'openai', 'trustpilot', 'yelp', 'tripadvisor', 'visa',
+  'mastercard', 'american express', 'paypal', 'apple pay', 'google pay', 'afterpay', 'klarna', 'stripe',
+  'shopify', 'wordpress', 'canva',
+];
+
+const norm = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * Standing from the rows of a brands query: [[name, mentions], …] and the theme's total of brand
+ * mentions. The firm is every name in `family` (its brands and their variants), summed; other
+ * names are merged through `aliases` (variant → name). The leader is the brand named most that is
+ * neither the firm nor a platform.
+ */
+export function standingFrom({ brands = [], total }, { firm = 'The brand', family = [], aliases = {}, platforms = [] } = {}) {
+  const fam = new Set(family.map(norm));
+  const alias = Object.fromEntries(Object.entries(aliases).map(([k, v]) => [norm(k), v]));
+  const plat = new Set([...PLATFORMS, ...platforms].map(norm));
+  let mentions = 0;
+  const merged = new Map();
+  brands.forEach(([name, m]) => {
+    if (fam.has(norm(name))) { mentions += m; return; }
+    const shown = alias[norm(name)] || name;
+    const k = norm(shown);
+    const row = merged.get(k) || { name: shown, mentions: 0, platform: plat.has(k) };
+    row.mentions += m;
+    merged.set(k, row);
+  });
+  const others = [...merged.values()].sort((a, b) => b.mentions - a.mentions);
+  const sum = total || mentions + others.reduce((a, r) => a + r.mentions, 0);
+  const lead = others.find((r) => !r.platform) || null;
+  const rows = [{ name: firm, mentions, firm: true }, ...others].sort((a, b) => b.mentions - a.mentions);
+  const rivals = rows.filter((r) => !r.platform);
+  return {
+    share: sum ? Math.round((1000 * mentions) / sum) / 10 : 0,
+    rank: rivals.findIndex((r) => r.firm) + 1,
+    mentions,
+    leaders: rows.slice(0, 6).map((r) => [r.name, r.mentions, ...(r.platform ? ['platform'] : [])]),
+    leader: lead ? { name: lead.name, mentions: lead.mentions } : null,
+    ratio: lead?.mentions ? mentions / lead.mentions : null,
+  };
+}
+
+// the leader from a hand-written list: the first row that is not the firm or a platform
+function leaderOf(st, firmNames, platforms) {
+  if (st.leader?.mentions) return st.leader;
+  const plat = new Set([...PLATFORMS, ...platforms].map(norm));
+  const row = (st.leaders || []).find(([n, , kind]) => kind !== 'platform' && !firmNames.has(norm(n)) && !plat.has(norm(n)));
+  return row ? { name: row[0], mentions: row[1] } : null;
+}
 
 // The two jobs a page does for AI visibility: be seen and preferred, then be chosen
 export const GOALS = {
@@ -43,6 +107,13 @@ const STATUSES = ['included', 'partial', 'missing'];
 // rule.by 'rank' (defendRank, winRank) suits a brand whose own name lifts its share everywhere
 export function jobOf(standing, state, rule = JOB_RULE) {
   const share = standing?.share;
+  if (rule.by === 'leader') {
+    const r = { ...LEADER_RULE, ...rule };
+    const ratio = standing?.ratio;
+    if (ratio == null) return FROM_STATE[state] || 'Claim';
+    if (ratio >= r.defendRatio) return 'Defend';
+    return ratio >= r.winRatio ? 'Win' : 'Claim';
+  }
   if (rule.by === 'rank' && standing?.rank) {
     if (standing.rank <= rule.defendRank) return 'Defend';
     return standing.rank <= rule.winRank ? 'Win' : 'Claim';
@@ -68,10 +139,20 @@ export function panelData({ visits, reads, plan }, { today = new Date() } = {}) 
   Object.keys(suggestions).filter((id) => !ids.has(id))
     .forEach((id) => problems.push(`plan.suggestions.${id}: no such theme in reads.json`));
 
+  const firm = plan.brand || reads.firm || 'The brand';
+  const family = reads.family || [];
+  const platforms = reads.platforms || [];
+  const firmNames = new Set([firm, ...family].map(norm));
   const themes = reads.themes.map((r) => {
     const v = vt[r.id] || {};
-    const st = r.standing || {};
+    // rows of a brands query are counted here; fields written by hand win over them
+    const raw = r.standing || {};
+    const st = raw.brands ? { ...standingFrom(raw, { firm, family, aliases: reads.aliases, platforms }), ...Object.fromEntries(Object.entries(raw).filter(([k]) => !['brands', 'total'].includes(k))) } : { ...raw };
+    st.leader = leaderOf(st, firmNames, platforms);
+    if (st.ratio == null && st.leader?.mentions && st.mentions != null) st.ratio = st.mentions / st.leader.mentions;
     if (st.share == null) problems.push(`${r.id}: standing.share is missing (the map plots it)`);
+    if (rule.by === 'leader' && st.ratio == null) problems.push(`${r.id}: no leader to compare with (standing.brands, standing.leader or standing.leaders)`);
+    if (r.tier && !TIERS.includes(r.tier)) problems.push(`${r.id}: tier "${r.tier}" is not ${TIERS.join(' or ')}`);
     if (!vt[r.id]) problems.push(`${r.id}: not in visits-by-theme.json (visits count as 0)`);
     const ratio = st.peer?.mentions && st.mentions != null
       ? Math.round((10 * st.mentions) / st.peer.mentions) / 10 : null;
@@ -110,14 +191,19 @@ export function panelData({ visits, reads, plan }, { today = new Date() } = {}) 
         rank: st.rank ?? null,
         mentions: st.mentions ?? null,
         leaders: st.leaders || [],
+        leader: st.leader || null,
+        ratio: st.ratio ?? null,
         peer,
         tracked: st.tracked || null,
         queries: st.queries || [],
       },
       strategy: {
         named,
+        // priority: named as a priority or growth pillar; named: in the strategy, not as a priority
+        tier: named ? (r.tier || 'named') : null,
         text: named ? r.wanted : 'Not named as a growth area in public statements.',
         source: named ? (r.wantedSource || reads.wantedSource || null) : null,
+        page: named ? (r.wantedPage ?? null) : null,
       },
       focus: plan.focus?.[r.id] || (named ? 'focus' : 'watch'),
       suggestions: list,
@@ -129,13 +215,13 @@ export function panelData({ visits, reads, plan }, { today = new Date() } = {}) 
       problems.push(`dataSources[${i}] (${d.name}): status must be ${STATUSES.join(', ')}`);
     }
   });
-  const blocking = problems.some((p) => /share is missing|required|no such theme|status must/.test(p));
+  const blocking = problems.some((p) => /share is missing|no leader|is not priority|required|no such theme|status must/.test(p));
   const data = blocking ? null : {
     meta: {
       brand: plan.brand || reads.firm || '',
       asOf: plan.asOf || today.toISOString().slice(0, 10),
       window: plan.window || reads.scope || '',
-      jobRule: { ...JOB_TEXT, ...(plan.jobText || {}) },
+      jobRule: { ...(rule.by === 'leader' ? LEADER_TEXT : JOB_TEXT), ...(plan.jobText || {}) },
       ...(rule.by ? { jobBy: rule.by } : {}),
       ...(plan.study ? { study: plan.study } : {}),
       goals: Object.fromEntries(Object.keys(GOALS)

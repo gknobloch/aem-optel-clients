@@ -43,9 +43,19 @@ the competitors you compared), so the map and the job rule compare like with lik
 | `leaders` | `[[name, mentions], …]`, the brands named most, three to five |
 | `peer` | `{ name, mentions }`, the closest competitor of the same kind (another broker, another carmaker), for "vs next competitor" |
 | `tracked` | optional, one line on the firm's own tracked prompts |
+| `leader` | optional `{ name, mentions }`, the brand named most that is neither the firm nor a platform; found in `leaders` when left out |
+| `brands`, `total` | optional, the rows of the brands query as read (`[[name, mentions], …]`) and the theme's total of brand mentions. The script counts `share`, `rank`, `mentions`, `leaders`, `leader` and `ratio` from them; any of those written by hand wins |
 
 `references/reads.md` has the calls (brands tab, one specific query per theme). Quote it as
 directional, with the query and the date.
+
+With `brands`, three keys at the top of `reads.json` say how the rows are counted:
+
+| Key | What |
+| --- | --- |
+| `family` | every name of the firm in the answers: its brands and their variants ("Example Bank", "Example Insurance"), summed as the firm, case ignored |
+| `aliases` | `{ variant: name }` for the other brands ("Rival Supermarkets" → "Rival"), so one rival is not split over its names |
+| `platforms` | names added to the built-in list (`PLATFORMS` in `panel-data.js`: Reddit, YouTube, Google, Apple, Visa, PayPal, …). A platform is a source or a means, not a rival: it stays in `leaders`, marked, and is never the leader |
 
 ### The job
 
@@ -55,8 +65,23 @@ directional, with the query and the date.
 | share 5 to 10% | Win |
 | under 5% | Claim |
 
-`plan.jobRule` (`defendShare`, `defendRank`, `winShare`) and `plan.jobText` override the rule
-and its wording. A brand whose own name lifts its share on every topic (a carmaker in car
+**Against the leader** (`plan.jobRule: { "by": "leader" }`): the firm's mentions over those of
+the brand named most among the others (`ratio`).
+
+| Rule (defaults) | Job |
+| --- | --- |
+| ratio ≥ 1 (`defendRatio`): named at least as often as anyone | Defend |
+| ratio ≥ ⅓ (`winRatio`): someone is named more, the firm has a third of their voice | Win |
+| below ⅓ | Claim |
+
+Prefer it when the themes differ in how many brands their answers name: a share of 5% is a lead
+where answers name a handful of brands and nothing where they name fifty, a ratio reads the same
+in both. It needs a leader on every theme (the build stops otherwise). The map then puts the
+ratio on a log scale, with lines at 1 to 10, 1 to 3 and even, and the table gets a "vs leader"
+column.
+
+`plan.jobRule` (`defendShare`, `defendRank`, `winShare`, or `by` with its own thresholds) and
+`plan.jobText` override the rule and its wording. A brand whose own name lifts its share on every topic (a carmaker in car
 questions) reads better by rank: `{ "by": "rank", "defendRank": 3, "winRank": 9 }`. The map
 then drops its share bands and the dots carry the job. `plan.jobs` sets a theme's job by hand.
 Say so in a note when you do.
@@ -68,6 +93,7 @@ Say so in a note when you do.
 | `brand`, `asOf`, `window` | `asOf` shows in the header ("Data as of"); all three go in the data file's `meta` |
 | `labels` | `peer` ("next competitor"), `peers` ("Competitors"), `growth` ("Growth area"), `notes` ("Across the sites") |
 | `focus` | optional `{ themeId: 'focus' \| 'watch' \| 'skip' }`; by default a theme the firm names as a growth area starts on Focus, the rest on Watch |
+| `jobRule` | optional, the job rule: share bands (default), `{ "by": "rank" }` or `{ "by": "leader" }` (above) |
 | `goals` | optional, to reword the two jobs (`seen`, `chosen`: `label`, `text`, `pages`, `metric`) |
 | `pattern` | optional, the parts a page needs to do both jobs (`{ title, parts: [{ goal, name, text }] }`), shown on the suggestions marked `pattern: true` |
 | `study` | optional `{ title, url }`, linked at the foot of the plan |

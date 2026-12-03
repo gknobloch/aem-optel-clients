@@ -79,8 +79,9 @@ Semrush and the rules that keep the totals honest. Into `reads.json` per theme:
 
 ## Read 3: what the firm wants
 
-Only what the firm has said in public, with the source and date kept: growth areas named by
-management, a rebrand, a reorganisation. `wanted` stays empty for a theme the firm has not
+Only what the firm has said in public, with the source, date and page kept: growth areas named
+by management, a rebrand, a reorganisation. Each named theme gets a tier: `priority` (a growth
+pillar, a target) or `named` (in the strategy, not as a priority). `wanted` stays empty for a theme the firm has not
 named; do not infer strategy from the size of a business. When part of it comes from somewhere
 else (the customer's own brief), mark those lines and say so in `wantedNote`, the line under
 the third tile of the picture. An account team's knowledge of the
@@ -93,6 +94,13 @@ customer goes in a separate note, not into this read.
 | open | **Claim** | Be the first complete answer: a page per question, named experts, facts a model can quote |
 | lead | **Defend** | Make thin leads deep; keep the name that is cited when names or sites change |
 | comp | **Win** | Find the topics inside the theme where others are named, and publish what the firm already knows, with the source in the sentence |
+
+The state can be counted instead of called: the firm's mentions (all its brand names) against
+the brand named most among the others, leaving out platforms such as Reddit, Google or Visa,
+which answers name but which are not rivals. At least even is **Defend**, a third or more is
+**Win**, less is **Claim**: the answers are about others. This reads the same in a theme whose
+answers name fifty brands and in one that names five, where a fixed share does not
+(`references/reads.md`, and `jobRule: { by: 'leader' }` in the panel).
 
 A theme can carry two jobs (lead overall, absent from its largest topic). Order the work by
 the three reads together: a named growth area, with visitors on more than one site, that is
