@@ -10,6 +10,19 @@ change report shapes or classification results; read **Changed** before upgradin
 
 ## [Unreleased]
 
+### Network star
+- New skill `network-star`: the star sankey of a brand's sites and apps around one hub (a loyalty
+  program, a member account, a marketplace). `pull.js` (raw bundles of every site with Optel),
+  `flows.js` (per-site, per-month flows between network hosts only, with sample counts),
+  `star.js` (`network.json` and a self-contained `star.html`: the star with a balance mark per
+  spoke, site-to-site chords on selection, the smaller spokes on their own scale, by month, and
+  the tables), `demo.js` (synthetic bundles, labelled as such). One counting rule: an arrival
+  where the destination has Optel, a click at the source where it has none; clicks to hosts that
+  redirect to the hub are never added; hub doors without Optel count as the hub; apps are seen
+  through their deep-link hosts and `android-app://` packages; a hub's pages inside a brand site
+  (`section`) are part of the hub. `references/method.md` explains each case and what the star
+  cannot show.
+
 ### The brand's own app
 - `appHandoverReport()` (`--report app`): the website and the brand's own app. `fromApp`: visits
   from its deep links that fell back to the website (no app on that device, mostly computers) and,
